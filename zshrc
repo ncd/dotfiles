@@ -14,8 +14,7 @@ export LANG=en_US.UTF-8
 plugins=(
   git
   kubectl
-  zsh-z
-  )
+)
 
 # OMZ Disable update check
 DISABLE_UPDATE_PROMPT=true

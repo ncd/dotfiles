@@ -30,13 +30,6 @@ add_fzf_tab() {
   fi
 }
 
-add_z() {
-  echo "Installing z"
-  if [ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-z" ]; then
-    git clone --depth 1 https://github.com/agkozak/zsh-z ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-z
-  fi
-}
-
 add_fz() {
   echo "Installing fz"
   if [ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fz" ]; then
@@ -58,7 +51,6 @@ configure_zsh() {
   add_zsh_autosuggestions
   add_fast_syntax_highlighting
   add_zsh_vi_mode
-  add_z
   add_fz
 }
 

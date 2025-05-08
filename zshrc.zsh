@@ -77,7 +77,7 @@ autoload -Uz compinit && compinit
 plugins=(
   git
   fzf-tab
-  zsh-z
+  z
   fz
   zsh-vi-mode
   fast-syntax-highlighting
@@ -87,13 +87,16 @@ plugins=(
 # OMZ Disable update check
 DISABLE_UPDATE_PROMPT=true
 
+# Fix issue https://github.com/ohmyzsh/ohmyzsh/issues/11282
+FZ_HISTORY_CD_CMD=zshz
+
 source $ZSH/oh-my-zsh.sh
 
 # To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
 [ -f $HOME/.p10k.zsh ] && source $HOME/.p10k.zsh
 
 # fzf apply
-[ -f $HOME/.fzf.zsh ] && source $HOME/.fzf.zsh
+[ -f $HOME/.fzf.zsh ] && source $HOME/.fzf.zshs
 
 # load local config
 [ -f $HOME/.zshrc.local ] &&  source $HOME/.zshrc.local
