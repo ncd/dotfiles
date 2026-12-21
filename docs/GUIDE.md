@@ -177,7 +177,7 @@ Vault tự mở khoá trong 8 giờ (đổi bằng `BWX_TTL=3600` trong `~/.zshr
 | Loại | Tên item | Ví dụ |
 |---|---|---|
 | Đăng nhập web/app | tên dịch vụ | `GitHub`, `AWS prod` |
-| Secret cho dự án | `env/<dự-án>` (Secure Note, mỗi biến 1 *custom field*) | `env/my-app`, `env/my-app-staging` |
+| Secret cho dự án | `env/<tên repo>` (Secure Note, mỗi biến 1 *custom field*). Đứng trong repo thì **không cần gõ tên** (5.5) | `env/my-app`, `env/my-app-staging` |
 | Key/token lẻ | tên rõ nghĩa | `OpenAI API key` |
 
 `bwx` tìm theo tên. Khớp chính xác thì dùng luôn, có nhiều kết quả thì hiện fzf để chọn.
@@ -194,17 +194,24 @@ bwx add "Netflix" me@x.com https://netflix.com    # tạo mới, password tự s
 
 ### 5.5 Secret cho dự án: biến môi trường, `.env`, YAML
 
+**Đứng trong repo thì không cần gõ tên item.** `bwx` tự dùng `env/<tên repo>`. Tên repo lấy từ remote `origin` (vd `git@github.com:me/my-app.git` → `env/my-app`), nên mọi bản clone, worktree hay thư mục con đều dùng chung một item. Repo không có remote thì lấy tên thư mục. Xem tên đang dùng: `bwx project`.
+
 **Lưu secret vào Bitwarden** (1 lần):
 ```sh
-bwx set env/my-app DB_URL=postgres://... API_KEY=sk-...   # thêm/sửa từng biến
-bwx import-env env/my-app .env                            # hoặc nhập cả file .env có sẵn
+cd ~/Workspace/ncd/my-app
+bwx set DB_URL=postgres://... API_KEY=sk-...   # → env/my-app (tạo nếu chưa có, sửa nếu đã có)
+bwx import-env .env                            # hoặc nhập cả file .env có sẵn
 ```
 
 **Cách A: cần biến trong shell**
 ```sh
-bwx load env/my-app                    # nạp vào shell hiện tại
-bwx run env/my-app -- npm run dev      # chỉ lệnh này thấy secret (an toàn hơn)
+bwx load                    # nạp vào shell hiện tại
+bwx run -- npm run dev      # chỉ lệnh này thấy secret (an toàn hơn)
 ```
+
+Vẫn ghi rõ item được: `bwx set env/my-app-staging KEY=…`, `bwx load env/shared env/my-app`, `bwx run env/x -- …`.
+- Hai repo khác owner nhưng trùng tên, hoặc muốn tách staging: đặt `BWX_PROJECT=my-app-staging` (vd trong `mise.toml` của repo: `[env] BWX_PROJECT = "my-app-staging"`).
+- Chưa có item thì `bwx` báo lỗi và gợi ý `bwx set …`. Nó không bao giờ tự lấy một item tên gần giống.
 
 **Cách B: dự án cần file `.env` / `application.yaml` / `values.yaml`** (khuyên dùng)
 
@@ -212,14 +219,14 @@ Commit **file mẫu** chứa placeholder thay cho secret thật:
 
 `.env.tpl`
 ```dotenv
-DB_URL={{bw:env/my-app#DB_URL}}
-API_KEY={{bw:env/my-app#API_KEY}}
+DB_URL={{bw:#DB_URL}}               # bỏ trống tên item = item của project (env/<tên repo>)
+API_KEY={{bw:#API_KEY}}
 LOG_LEVEL=debug                     # giá trị thường giữ nguyên
 ```
 `config/app.tpl.yaml`
 ```yaml
 database:
-  url: "{{bw:env/my-app#DB_URL}}"
+  url: "{{bw:#DB_URL}}"
   password: "{{bw:Postgres local}}"   # không có #field = lấy password của item
 ```
 Rồi chạy:
@@ -232,10 +239,10 @@ Thêm vào `.gitignore` của dự án:
 config/app.yaml
 ```
 `bwx inject` sẽ cảnh báo nếu file sinh ra chưa nằm trong `.gitignore`. File sinh ra có quyền `600` (chỉ bạn đọc được).
-Cú pháp placeholder: `{{bw:<tên item>#<field>}}`. Field có thể là `password` (mặc định), `user`, `url`, `note`, `otp` hoặc tên custom field.
+Cú pháp placeholder: `{{bw:<tên item>#<field>}}`; `{{bw:#<field>}}` = item của project. Field có thể là `password` (mặc định), `user`, `url`, `note`, `otp` hoặc tên custom field.
 Giá trị YAML nên để trong `"..."`.
 
-Ghi nhanh cả một item ra file: `bwx dotenv env/my-app > .env`.
+Ghi nhanh cả item ra file: `bwx dotenv > .env` (item của project) hoặc `bwx dotenv env/x > .env`.
 
 **Chuyển sang máy khác:** không cần mang file nào theo.
 ```sh

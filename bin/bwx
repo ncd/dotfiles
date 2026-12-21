@@ -159,6 +159,31 @@ pick_from() { # pick_from <items-json> -> item json
 }
 
 # resolve <query> -> one item JSON (exact name match wins, else fuzzy pick)
+# Current project -> item "env/<name>". name = $BWX_PROJECT, else the git repo
+# name from the origin remote (same for every clone/worktree), else the repo folder.
+project_name() {
+  [ -n "${BWX_PROJECT:-}" ] && { printf '%s' "$BWX_PROJECT"; return; }
+  local top url
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  url="$(git -C "$top" remote get-url origin 2>/dev/null || true)"
+  if [ -n "$url" ]; then url="${url%/}"; url="${url%.git}"; printf '%s' "${url##*[/:]}"
+  else basename "$top"; fi
+}
+project_item() {
+  local n; n="$(project_name)" || die "không ở trong repo git → ghi rõ item (vd: env/myapp) hoặc đặt BWX_PROJECT"
+  printf 'env/%s' "$n"
+}
+resolve_project() { # exact match only: never fall back to a similarly named item
+  local name; name="$(project_item)" || exit 1
+  local items; items="$(bwc list items --search "$name")" || exit 1
+  items="$(jq --arg q "$name" '[.[] | select((.name | ascii_downcase) == ($q | ascii_downcase))]' <<<"$items")"
+  case "$(jq length <<<"$items")" in
+    0) die "chưa có item '$name' cho project này → tạo: bwx set KEY=VALUE ..." ;;
+    1) jq '.[0]' <<<"$items" ;;
+    *) die "có nhiều item tên '$name' — đổi tên bớt trong Bitwarden" ;;
+  esac
+}
+
 resolve() {
   local q="$1" items exact n
   if is_uuid "$q"; then bwc get item "$q"; return; fi
@@ -253,19 +278,22 @@ HẰNG NGÀY
 
 THÊM / SỬA
   bwx add <tên> [user] [url]        tạo login mới với password ngẫu nhiên
-  bwx set <item> KEY=VALUE ...      lưu biến môi trường vào item (tạo nếu chưa có)
-  bwx import-env <item> <file>      nhập cả file .env / export KEY=... vào item
+  bwx set [item] KEY=VALUE ...      lưu biến môi trường vào item (tạo nếu chưa có)
+  bwx import-env [item] <file>      nhập cả file .env / export KEY=... vào item
+
+PROJECT: trong repo git, bỏ trống [item] = "env/<tên repo>"  (bwx project để xem)
+  bwx set DB_URL=… API_KEY=…   ·   bwx load   ·   bwx run -- npm start   ·   {{bw:#DB_URL}}
 
 SECRET CHO DEV (thay cho việc để password trong ~/.zshrc.local)
-  bwx load <item> [item...]         nạp biến vào shell hiện tại
-  bwx run <item> [...] -- <lệnh>    chạy 1 lệnh với biến môi trường từ item
-  bwx env <item> [--pwsh]           in ra dạng export (để eval)
+  bwx load [item...]                nạp biến vào shell hiện tại
+  bwx run [item...] -- <lệnh>       chạy 1 lệnh với biến môi trường từ item
+  bwx env [item...] [--pwsh]        in ra dạng export (để eval)
 
 FILE CẤU HÌNH DỰ ÁN (.env, yaml…)
   bwx inject                        render mọi *.tpl / *.tpl.* ở thư mục hiện tại
   bwx inject app.tpl.yaml -o -      render 1 file ra màn hình
-      placeholder: {{bw:env/myapp#DB_URL}}  ({{bw:Tên item}} = password)
-  bwx dotenv env/myapp > .env       ghi item thành file .env
+      placeholder: {{bw:env/myapp#DB_URL}}  ({{bw:#DB_URL}} = item của project, {{bw:Tên item}} = password)
+  bwx dotenv [item] > .env          ghi item thành file .env
 
 VAULT CÔNG TY (tạo bằng: dotfiles onboard <cty>)
   trong thư mục công ty, mọi lệnh bwx tự dùng vault công ty
@@ -341,9 +369,10 @@ cmd_env() {
   for q in "$@"; do
     case "$q" in --pwsh) fmt=pwsh ;; --dotenv) fmt=dotenv ;; *) args+=("$q") ;; esac
   done
-  [ ${#args[@]} -gt 0 ] || die "cách dùng: bwx env <item> [--pwsh]"
+  [ ${#args[@]} -gt 0 ] || args=("@project")
   for q in "${args[@]}"; do
-    item="$(resolve "$q")" || exit 1
+    if [ "$q" = "@project" ]; then item="$(resolve_project)" || exit 1
+    else item="$(resolve "$q")" || exit 1; fi
     while IFS=$'\t' read -r k v; do
       [ -z "$k" ] && continue
       # quote via variables: ${v//\'/...} behaves differently across bash versions
@@ -360,8 +389,8 @@ cmd_run() {
   local items=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do items+=("$1"); shift; done
   [ "${1:-}" = -- ] && shift
-  [ ${#items[@]} -gt 0 ] && [ $# -gt 0 ] || die "cách dùng: bwx run <item> [item...] -- <lệnh>"
-  local exports; exports="$(cmd_env "${items[@]}")" || exit 1
+  [ $# -gt 0 ] || die "cách dùng: bwx run [item...] -- <lệnh>   (không ghi item = item của project)"
+  local exports; exports="$(cmd_env ${items[@]+"${items[@]}"})" || exit 1
   eval "$exports"
   exec "$@"
 }
@@ -381,7 +410,11 @@ render_one() { # render_one <template> <output|->
     key="$(printf '%s' "$ref" | sed -E 's/^\{\{ *bw://; s/ *\}\}$//')"
     item_name="${key%%#*}"; what="password"; [ "$item_name" != "$key" ] && what="${key#*#}"
     local cf; cf="$cache/$(printf '%s' "$item_name" | cksum | cut -d' ' -f1)"
-    [ -f "$cf" ] || { resolve "$item_name" > "$cf" || { rm -rf "$cache"; exit 1; }; }
+    if [ -z "$item_name" ]; then item_name="@project"; cf="$cache/project"; fi   # {{bw:#KEY}}
+    if [ ! -f "$cf" ]; then
+      if [ "$item_name" = "@project" ]; then resolve_project > "$cf" || { rm -rf "$cache"; exit 1; }
+      else resolve "$item_name" > "$cf" || { rm -rf "$cache"; exit 1; }; fi
+    fi
     item="$(cat "$cf")"
     map="$(jq --arg k "$ref" --arg v "$(extract "$item" "$what")" '.[$k] = $v' <<<"$map")" || { rm -rf "$cache"; exit 1; }
   done <<<"$refs"
@@ -510,10 +543,14 @@ main() {
     show|info|s)   cmd_show "$@" ;;
     gen|generate)  cmd_gen "$@" ;;
     add|new)       cmd_add "$@" ;;
-    set)           local name="${1:?cách dùng: bwx set <item> KEY=VALUE ...}"; shift
+    set)           [ $# -gt 0 ] || die "cách dùng: bwx set [item] KEY=VALUE ...   (không ghi item = item của project)"
+                   local name
+                   case "$1" in *=*) name="$(project_item)" || exit 1 ;; *) name="$1"; shift ;; esac
                    [ $# -gt 0 ] || die "thiếu KEY=VALUE"
                    upsert_fields "$name" "$(printf '%s\n' "$@" | pairs_to_json)" ;;
-    import-env)    local name="${1:?cách dùng: bwx import-env <item> <file>}" file="${2:?thiếu file}"
+    import-env)    [ $# -gt 0 ] || die "cách dùng: bwx import-env [item] <file>"
+                   local name file
+                   if [ $# -eq 1 ]; then name="$(project_item)" || exit 1; file="$1"; else name="$1"; file="$2"; fi
                    [ -f "$file" ] || die "không có file $file"
                    upsert_fields "$name" "$(pairs_to_json < "$file")" ;;
     env)           cmd_env "$@" ;;
@@ -521,6 +558,10 @@ main() {
     run)           cmd_run "$@" ;;
     inject|render) cmd_inject "$@" ;;
     dotenv)        cmd_env "$@" --dotenv ;;
+    project)       local n; n="$(project_item)" || exit 1
+                   if bwc list items --search "$n" | jq -e --arg q "$n" 'any(.[]; (.name | ascii_downcase) == ($q | ascii_downcase))' >/dev/null
+                   then note "project item: $n ✓"; else note "project item: $n (chưa có → bwx set KEY=VALUE ...)"; fi
+                   printf '%s\n' "$n" ;;
     profiles|profile|whoami) cmd_profiles ;;
     forget)        cmd_forget ;;
     login)         cmd_login "$@" ;;

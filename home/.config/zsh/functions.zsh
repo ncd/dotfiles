@@ -60,7 +60,7 @@ bwx() {
   if [[ $1 == load ]]; then
     shift
     local out; out="$(command bwx env "$@")" || return 1
-    eval "$out" && print -u2 "✓ nạp $(grep -c '^export' <<<"$out") biến từ: $*"
+    eval "$out" && print -u2 "✓ nạp $(grep -c '^export' <<<"$out") biến từ: ${*:-$(command bwx project 2>/dev/null)}"
   else
     command bwx "$@"
   fi

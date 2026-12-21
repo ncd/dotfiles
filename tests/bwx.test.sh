@@ -75,6 +75,34 @@ check "no output written on failure" "no" "$([ -f bad ] && echo yes || echo no)"
 check "dotenv format" 'API_KEY="it'"'"'s secret"' "$("$BWX" dotenv env/demo </dev/null | head -1)"
 cd "$ROOT" || exit 1
 
+echo "project item (env/<repo>)"
+mkdir -p "$T/clones/my-app-copy/sub" "$T/plain/my-tool" "$T/nogit"
+git -C "$T/clones/my-app-copy" init -q && git -C "$T/clones/my-app-copy" remote add origin git@github.com:me/my-app.git
+git -C "$T/plain/my-tool" init -q
+P="$T/clones/my-app-copy/sub"
+check "name from origin remote, from a subfolder" "env/my-app" "$(cd "$P" && "$BWX" project </dev/null 2>/dev/null)"
+check "name from folder without remote" "env/my-tool" "$(cd "$T/plain/my-tool" && "$BWX" project </dev/null 2>/dev/null)"
+check "BWX_PROJECT overrides" "env/other" "$(cd "$P" && BWX_PROJECT=other "$BWX" project </dev/null 2>/dev/null)"
+(cd "$T/nogit" && "$BWX" set A=1 </dev/null >/dev/null 2>&1); check "outside git: set without item fails" 1 "$?"
+(cd "$P" && "$BWX" env </dev/null >/dev/null 2>&1); check "missing project item fails clearly" 1 "$?"
+check "missing project item hint" 1 "$(cd "$P" && "$BWX" env </dev/null 2>&1 | grep -c 'bwx set KEY=VALUE')"
+(cd "$P" && "$BWX" set DB_URL=postgres://app 'API_KEY=sk-1=2' </dev/null 2>/dev/null)
+check "set without item -> env/my-app" "postgres://app" "$("$BWX" get env/my-app DB_URL </dev/null)"
+check "value may contain =" "sk-1=2" "$("$BWX" get env/my-app API_KEY </dev/null)"
+check "explicit item still works" "postgres://x" "$(cd "$P" && "$BWX" set env/new B=1 </dev/null 2>/dev/null; "$BWX" get env/new DB_URL </dev/null)"
+check "env without item" "export DB_URL='postgres://app'" "$(cd "$P" && "$BWX" env </dev/null | grep DB_URL)"
+check "run -- without item" "sk-1=2" "$(cd "$P" && "$BWX" run -- sh -c 'printf %s "$API_KEY"' </dev/null)"
+check "dotenv without item" 'DB_URL="postgres://app"' "$(cd "$P" && "$BWX" dotenv </dev/null | grep DB_URL)"
+printf 'X=1\nexport Y="two"\n' > "$T/p.env"
+(cd "$P" && "$BWX" import-env "$T/p.env" </dev/null 2>/dev/null)
+check "import-env <file> -> project item" "two" "$("$BWX" get env/my-app Y </dev/null)"
+printf 'DB={{bw:#DB_URL}}\nK={{ bw:#API_KEY }}\nGH={{bw:GitHub#user}}\n' > "$P/.env.tpl"
+check "template {{bw:#KEY}} = project item" "DB=postgres://app|K=sk-1=2|GH=me" "$(cd "$P" && "$BWX" inject .env.tpl -o - </dev/null 2>/dev/null | tr '\n' '|' | sed 's/|$//')"
+check "no fuzzy fallback to similar item" 1 "$(cd "$P" && BWX_PROJECT=my "$BWX" env </dev/null 2>&1 | grep -c "chưa có item 'env/my'")"
+if command -v zsh >/dev/null; then
+  check "zsh: bwx load without item" "postgres://app" "$(cd "$P" && PATH="$ROOT/bin:$PATH" zsh -fc "source '$ROOT/home/.config/zsh/functions.zsh'; bwx load 2>/dev/null; print -r -- \$DB_URL" </dev/null)"
+fi
+
 echo "profiles"
 echo "$(( $(date +%s) + 600 )) SESSION123" > "$XDG_RUNTIME_DIR/bwx/session-work"
 mkdir -p "$HOME/.config/bwx/data/work"

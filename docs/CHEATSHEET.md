@@ -83,14 +83,16 @@
 | `bwx find <từ>` / `bwx show <tên>` | tìm / xem chi tiết (không lộ password) |
 | `bwx gen [len]` / `bwx gen --words` | tạo password / passphrase |
 | `bwx add <tên> [user] [url]` | tạo login mới |
-| `bwx set env/<proj> KEY=VALUE` | lưu secret cho dự án |
-| `bwx import-env env/<proj> .env` | nhập cả file .env |
-| `bwx load env/<proj>` | nạp secret vào shell hiện tại |
-| `bwx run env/<proj> -- <lệnh>` | chạy lệnh với secret, không để lại trong shell |
+| `bwx set KEY=VALUE …` | lưu secret cho repo đang đứng (item `env/<tên repo>`) |
+| `bwx import-env .env` | nhập cả file .env vào item của repo |
+| `bwx load` | nạp secret của repo vào shell hiện tại |
+| `bwx run -- <lệnh>` | chạy lệnh với secret, không để lại trong shell |
+| `bwx project` | xem item của repo hiện tại |
+| (thêm `env/<tên>` sau lệnh) | dùng item khác: `bwx load env/shared`, `bwx set env/x A=1` |
 | `bwx unlock` / `bwx lock` / `bwx sync` | mở khoá (8h) / khoá / đồng bộ |
 | `bwx backup` | export mã hoá (làm mỗi quý) |
-| `bwx inject` | sinh `.env`, `config.yaml`… từ các file `*.tpl` (placeholder `{{bw:item#FIELD}}`) |
-| `bwx dotenv env/<proj> > .env` | ghi cả item ra file .env |
+| `bwx inject` | sinh `.env`, `config.yaml`… từ các file `*.tpl` (placeholder `{{bw:#FIELD}}` = item của repo, `{{bw:item#FIELD}}`) |
+| `bwx dotenv > .env` | ghi cả item của repo ra file .env |
 | `bwx -p <cty> <lệnh>` | dùng vault công ty (trong thư mục công ty thì tự chọn) |
 | `bwx profiles` | đang ở profile nào (tự chọn theo thư mục) |
 
