@@ -42,7 +42,7 @@ PROFILE="" SESSION_FILE=""
 profile_for_dir() {
   local conf="$CONF_DIR/profiles.conf" best="" bestlen=0 name dir
   [ -f "$conf" ] || { echo personal; return; }
-  while read -r name dir; do
+  while read -r name dir || [ -n "$name" ]; do
     case "$name" in ''|\#*) continue ;; esac
     dir="${dir/#\~/$HOME}"; dir="${dir%/}"
     case "$PWD/" in "$dir"/*) [ ${#dir} -gt $bestlen ] && { best="$name"; bestlen=${#dir}; } ;; esac
@@ -231,7 +231,7 @@ new_note_item() { # new_note_item <name> -> secure-note JSON (not yet saved)
 # parse KEY=VALUE args or an env file into a JSON object
 pairs_to_json() {
   local obj='{}' line k v
-  while IFS= read -r line; do
+  while IFS= read -r line || [ -n "$line" ]; do   # also the last line without a trailing newline
     line="${line%$'\r'}"
     case "$line" in ''|\#*) continue ;; esac
     line="$(printf '%s' "$line" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//')"
@@ -245,6 +245,7 @@ pairs_to_json() {
 
 upsert_fields() { # upsert_fields <item-name> <json-object>
   local name="$1" obj="$2" item id
+  [ "$(jq length <<<"$obj")" -gt 0 ] || die "không đọc được biến nào (cần dạng KEY=value) — không lưu gì"
   ensure_unlocked
   item="$(bwc list items --search "$name" | jq --arg q "$name" '[.[] | select(.name == $q)] | .[0] // empty')"
   if [ -z "$item" ]; then

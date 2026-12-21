@@ -96,6 +96,15 @@ check "dotenv without item" 'DB_URL="postgres://app"' "$(cd "$P" && "$BWX" doten
 printf 'X=1\nexport Y="two"\n' > "$T/p.env"
 (cd "$P" && "$BWX" import-env "$T/p.env" </dev/null 2>/dev/null)
 check "import-env <file> -> project item" "two" "$("$BWX" get env/my-app Y </dev/null)"
+printf 'LAST_LINE=no-newline' > "$T/one.env"     # single line, no trailing newline
+(cd "$P" && "$BWX" import-env "$T/one.env" </dev/null 2>/dev/null)
+check "import-env reads last line without newline" "no-newline" "$("$BWX" get env/my-app LAST_LINE </dev/null)"
+printf 'A=1\r\nB=two\r\n' > "$T/crlf.env"
+(cd "$P" && "$BWX" import-env "$T/crlf.env" </dev/null 2>/dev/null)
+check "import-env handles CRLF" "two" "$("$BWX" get env/my-app B </dev/null)"
+printf '# only a comment\n\n' > "$T/empty.env"
+(cd "$T/plain/my-tool" && "$BWX" import-env "$T/empty.env" </dev/null >/dev/null 2>&1); check "0 variables -> error" 1 "$?"
+check "0 variables -> nothing created" 0 "$("$BWX" find env/my-tool </dev/null 2>/dev/null | grep -c 'env/my-tool')"
 printf 'DB={{bw:#DB_URL}}\nK={{ bw:#API_KEY }}\nGH={{bw:GitHub#user}}\n' > "$P/.env.tpl"
 check "template {{bw:#KEY}} = project item" "DB=postgres://app|K=sk-1=2|GH=me" "$(cd "$P" && "$BWX" inject .env.tpl -o - </dev/null 2>/dev/null | tr '\n' '|' | sed 's/|$//')"
 check "no fuzzy fallback to similar item" 1 "$(cd "$P" && BWX_PROJECT=my "$BWX" env </dev/null 2>&1 | grep -c "chưa có item 'env/my'")"
@@ -111,6 +120,7 @@ check "-p work reads work vault"      "corp-pass" "$("$BWX" -p work get Jira </d
 "$BWX" get Jira </dev/null >/dev/null 2>&1; check "personal vault can't see work items" 1 "$?"
 "$BWX" --work get GitHub </dev/null >/dev/null 2>&1; check "work vault can't see personal items" 1 "$?"
 mkdir -p "$T/company/repo" "$HOME/.config/bwx"; echo "work $T/company" > "$HOME/.config/bwx/profiles.conf"
+check "dir rule on last line without newline" "corp-pass" "$(printf 'work %s' "$T/company" > "$HOME/.config/bwx/profiles.conf"; cd "$T/company/repo" && "$BWX" get Jira </dev/null)"
 check "profile chosen by directory" "corp-pass" "$(cd "$T/company/repo" && "$BWX" get Jira </dev/null)"
 check "BWX_PROFILE overrides dir rule" "gh-pass" "$(cd "$T/company/repo" && BWX_PROFILE=personal "$BWX" get GitHub </dev/null)"
 check "exported BW_SESSION not reused across profiles" "corp-pass" "$(BW_SESSION=other BWX_SESSION_PROFILE=personal "$BWX" -p work get Jira </dev/null)"
