@@ -11,8 +11,8 @@
 set -euo pipefail
 
 REPO_URL="${DOTFILES_REPO:-https://github.com/ncd/dotfiles.git}"
-DEFAULT_MODULES="packages shell git runtimes secrets remote vscode claude orca"
-OPTIONAL_MODULES="vim k8s macos"
+DEFAULT_MODULES="packages shell git runtimes secrets remote vscode claude orca k8s"
+OPTIONAL_MODULES="vim"
 
 # --- bootstrap: when piped from curl there is no repo next to us yet ---
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"

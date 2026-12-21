@@ -18,7 +18,7 @@ if ! has bw; then
 fi
 
 # clipboard helper on Linux desktops
-if [ "$OS" = linux ] && [ "$IS_WSL" = 0 ] && ! has xclip && ! has wl-copy; then
+if [ "$OS" = linux ] && [ "$IS_WSL" = 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! has xclip && ! has wl-copy; then
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then pkg_install wl-clipboard || true; else pkg_install xclip || true; fi
 fi
 

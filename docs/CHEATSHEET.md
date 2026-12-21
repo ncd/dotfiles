@@ -9,7 +9,7 @@
 | `dotfiles update` | kéo config mới từ GitHub + áp dụng (nhanh, an toàn) |
 | `dotfiles upgrade` | nâng cấp mọi tool: brew/apt, mise, claude, VS Code ext |
 | `dotfiles onboard <cty>` / `offboard` | thêm / gỡ công ty (xem `dotfiles help công ty`) |
-| `dotfiles install <module>` | cài lại 1 phần: `shell git runtimes secrets vscode claude orca vim k8s macos` |
+| `dotfiles install <module>` | cài lại 1 phần: `shell git runtimes secrets remote vscode claude orca k8s vim` |
 | `dotfiles edit` / `dotfiles cd` | mở repo trong editor / nhảy vào repo |
 | `src` | nạp lại shell sau khi sửa config |
 
@@ -114,7 +114,7 @@
 | `mise install` | cài đủ version mà dự án yêu cầu |
 | `mise run <task>` | chạy task định nghĩa trong `mise.toml` |
 
-## k8s — sau khi `dotfiles install k8s`
+## k8s
 | Lệnh | Làm gì |
 |---|---|
 | `k` | kubectl |

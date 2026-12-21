@@ -42,9 +42,8 @@ Everything is idempotent — rerun any time. Replaced files are moved to `~/.dot
 | `vscode`   | ✓ | install VS Code, link settings/keybindings, install `vscode/extensions.txt` |
 | `claude`   | ✓ | Claude Code CLI, merged settings, global `CLAUDE.md`, statusline, safety hooks, plugins, LSP servers |
 | `orca`     | ✓ | [Orca](https://github.com/stablyai/orca) desktop app from the latest GitHub release |
+| `k8s`      | ✓ | kubectl, kubectx, helm, k9s + `extras/k8s.zsh` helpers (`start_port_forward`) |
 | `vim`      |   | vimrc + vim-plug (terminal fallback editor) |
-| `k8s`      |   | kubectl, kubectx, helm, k9s + `extras/k8s.zsh` helpers (`start_port_forward`) |
-| `macos`    |   | sensible `defaults write` tweaks |
 
 ## Layout
 

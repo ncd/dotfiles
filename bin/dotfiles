@@ -24,6 +24,8 @@ cmd_help() {
 
 cmd_doctor() {
   local bad=0 t
+  # see what an interactive shell sees (doctor may run from plain bash)
+  export PATH="$HOME/.local/bin:${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims:/opt/homebrew/bin:/usr/local/bin:$PATH"
   info "tools"
   for t in git zsh starship fzf rg fd bat eza zoxide jq delta mise node gh code claude bw; do
     if has "$t"; then printf '  ✓ %-9s %s\n' "$t" "$("$t" --version 2>/dev/null | head -1 | cut -c1-60)"

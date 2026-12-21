@@ -75,8 +75,8 @@ Muốn xem trước mà không thay đổi gì: `./install.sh --dry-run`.
 | 9. Secret cho dự án | trong mỗi repo: `bwx inject` |
 
 ### Module
-`./install.sh --list` để xem. Mặc định: `packages shell git runtimes secrets remote vscode claude orca`.
-Tuỳ chọn: `vim k8s macos`. Cài riêng một phần: `dotfiles install claude vscode`.
+`./install.sh --list` để xem. Mặc định: `packages shell git runtimes secrets remote vscode claude orca k8s`.
+Tuỳ chọn: `vim`. Cài riêng một phần: `dotfiles install claude vscode`.
 
 ---
 
