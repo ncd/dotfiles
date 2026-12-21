@@ -1,0 +1,5 @@
+# Nord — calm arctic blue-grey. https://www.nordtheme.com
+name="Nord"; bat="Nord"
+bg=2e3440 fg=d8dee9 cursor=d8dee9 selection=434c5e surface=3b4252
+ansi="3b4252 bf616a a3be8c ebcb8b 81a1c1 b48ead 88c0d0 e5e9f0 4c566a bf616a a3be8c ebcb8b 81a1c1 b48ead 8fbcbb eceff4"
+dir=88c0d0 branch=b48ead status=d08770 prompt=81a1c1 error=bf616a runtime=a3be8c k8s=81a1c1 duration=ebcb8b

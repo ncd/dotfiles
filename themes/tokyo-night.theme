@@ -1,0 +1,5 @@
+# Tokyo Night — deep blue night, neon accents. https://github.com/folke/tokyonight.nvim
+name="Tokyo Night"; bat="TwoDark"
+bg=1a1b26 fg=c0caf5 cursor=c0caf5 selection=33467c surface=292e42
+ansi="15161e f7768e 9ece6a e0af68 7aa2f7 bb9af7 7dcfff a9b1d6 414868 f7768e 9ece6a e0af68 7aa2f7 bb9af7 7dcfff c0caf5"
+dir=7aa2f7 branch=bb9af7 status=ff9e64 prompt=bb9af7 error=f7768e runtime=9ece6a k8s=7dcfff duration=e0af68

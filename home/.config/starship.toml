@@ -1,31 +1,56 @@
 # Shared prompt for zsh / bash / PowerShell — https://starship.rs/config/
 "$schema" = 'https://starship.rs/config-schema.json'
 add_newline = true
+palette = "theme"   # colors: `dotfiles theme` (default palette at the bottom)
 command_timeout = 800
 
 format = """$directory$git_branch$git_status$nodejs$python$java$kubernetes$cmd_duration
 $character"""
 
 [directory]
+style = "bold dir"
 truncation_length = 4
 truncate_to_repo = false
 
 [git_branch]
+style = "branch"
 format = "[$symbol$branch]($style) "
 
 [git_status]
+style = "status"
 format = '([$all_status$ahead_behind]($style) )'
 
 [cmd_duration]
+style = "duration"
 min_time = 2000
 format = "[took $duration]($style) "
 
 [kubernetes]
+style = "k8s"
 disabled = false
 detect_files = ['k8s', 'Chart.yaml', 'kustomization.yaml']
 format = '[⎈ $context( \($namespace\))]($style) '
 
 [character]
-success_symbol = "[❯](bold green)"
-error_symbol = "[❯](bold red)"
-vimcmd_symbol = "[❮](bold green)"
+success_symbol = "[❯](bold prompt)"
+error_symbol = "[❯](bold error)"
+vimcmd_symbol = "[❮](bold runtime)"
+
+[nodejs]
+style = "runtime"
+[python]
+style = "runtime"
+[java]
+style = "runtime"
+
+# Fallback palette (Catppuccin Mocha) for shells without `dotfiles theme`
+# (e.g. PowerShell). Keep [palettes.theme] last: the generator replaces it.
+[palettes.theme]
+dir = "#b4befe"
+branch = "#cba6f7"
+status = "#fab387"
+prompt = "#cba6f7"
+error = "#f38ba8"
+runtime = "#a6e3a1"
+k8s = "#89dceb"
+duration = "#f9e2af"

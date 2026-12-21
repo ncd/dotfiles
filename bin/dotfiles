@@ -80,6 +80,7 @@ case "${1:-help}" in
   update)   cmd_update ;;
   upgrade)  cmd_upgrade ;;
   install)  shift; "$DIR/install.sh" "$@" ;;
+  theme)    shift; DOTFILES="$DIR" exec "$DIR/bin/dotfiles-theme" "$@" ;;
   onboard|offboard|companies|profiles) DOTFILES="$DIR" exec "$DIR/bin/dotfiles-company" "$@" ;;
   edit)     ${EDITOR:-vim} "$DIR" ;;
   path)     echo "$DIR" ;;

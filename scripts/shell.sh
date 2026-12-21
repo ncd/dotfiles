@@ -8,6 +8,9 @@ link_file "$H/.zshrc"                 "$HOME/.zshrc"
 link_file "$H/.config/zsh"            "$HOME/.config/zsh"
 link_file "$H/.config/starship.toml"  "$HOME/.config/starship.toml"
 link_file "$DOTFILES/bin/dotfiles"      "$HOME/.local/bin/dotfiles"
+# color theme (prompt, fzf, bat, iTerm2 profile "dotfiles"): `dotfiles theme <name>`
+if [ "$DRY_RUN" = 1 ]; then info "[dry-run] dotfiles theme apply"
+else export DOTFILES; "$DOTFILES/bin/dotfiles-theme" apply && ok "theme $("$DOTFILES/bin/dotfiles-theme" current)"; fi
 
 # Plugins: plain git clones, no framework (fast startup, nothing to break).
 PLUGIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"

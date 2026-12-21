@@ -1,0 +1,5 @@
+# Catppuccin Latte — the light Catppuccin, for bright rooms. https://catppuccin.com
+name="Catppuccin Latte"; bat="Catppuccin Latte"
+bg=eff1f5 fg=4c4f69 cursor=dc8a78 selection=acb0be surface=ccd0da
+ansi="5c5f77 d20f39 40a02b df8e1d 1e66f5 ea76cb 179299 acb0be 6c6f85 d20f39 40a02b df8e1d 1e66f5 ea76cb 179299 bcc0cc"
+dir=7287fd branch=8839ef status=fe640b prompt=8839ef error=d20f39 runtime=40a02b k8s=04a5e5 duration=df8e1d

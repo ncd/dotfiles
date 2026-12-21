@@ -1,0 +1,5 @@
+# Gruvbox Dark — warm retro, easy on the eyes. https://github.com/morhetz/gruvbox
+name="Gruvbox Dark"; bat="gruvbox-dark"
+bg=282828 fg=ebdbb2 cursor=ebdbb2 selection=504945 surface=3c3836
+ansi="282828 cc241d 98971a d79921 458588 b16286 689d6a a89984 928374 fb4934 b8bb26 fabd2f 83a598 d3869b 8ec07c ebdbb2"
+dir=83a598 branch=d3869b status=fe8019 prompt=fabd2f error=fb4934 runtime=b8bb26 k8s=8ec07c duration=fabd2f

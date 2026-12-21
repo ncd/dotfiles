@@ -23,6 +23,9 @@ for _o in /Applications/Orca.app/Contents/Resources/bin /opt/Orca/resources/bin;
 done; unset _o
 
 export FZF_DEFAULT_OPTS='--height 50% --layout=reverse --border'
+# colors for starship / fzf / bat: `dotfiles theme`
+_t=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/theme/theme.zsh
+[[ -r $_t ]] && source $_t; unset _t
 if command -v fd >/dev/null; then
   export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
   export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"

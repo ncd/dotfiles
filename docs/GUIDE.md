@@ -365,10 +365,22 @@ Hai cách chính thức của Orca nếu sau này cách trên gặp vấn đề:
 | Thêm alias / hàm | `home/.config/zsh/aliases.zsh`, `functions.zsh` (+ `windows/profile.ps1`) | `src` |
 | Thứ chỉ máy này cần | `~/.zshrc.local`, `~/.profile.local.ps1` | `src` |
 | Version node/python mặc định | `home/.config/mise/config.toml` | `mise install` |
-| Prompt | `home/.config/starship.toml` | tức thì |
+| Theme màu | `dotfiles theme <tên>` (chỉ máy này, không sửa repo) | tab mới |
+| Thêm theme | copy 1 file trong `themes/`, đổi mã màu | `dotfiles theme <tên-mới>` |
+| Prompt (bố cục) | `home/.config/starship.toml` | `dotfiles theme apply` |
 | Thêm module mới | tạo `scripts/<tên>.sh` (copy một module có sẵn), thêm vào `DEFAULT_MODULES` trong `install.sh` | `dotfiles install <tên>` |
 
 Sửa xong: `git commit && git push`, rồi trên máy khác `dotfiles update`.
+
+### Theme màu
+```sh
+dotfiles theme                    # danh sách, * = đang dùng
+dotfiles theme tokyo-night        # đổi: prompt + fzf + bat + iTerm cùng lúc
+```
+Có sẵn: `catppuccin-mocha` (mặc định), `catppuccin-latte` (nền sáng), `tokyo-night`, `nord`, `gruvbox-dark`, `rose-pine`.
+- Lựa chọn lưu ở `~/.config/dotfiles/theme/` → mỗi máy một theme, repo không đổi.
+- iTerm: chọn profile **dotfiles** một lần (Settings → Profiles → Other Actions → Set as Default); sau đó đổi theme là iTerm đổi màu ngay.
+- Terminal trong Orca và VS Code dùng theme riêng của app (chỉnh trong Settings của app đó).
 
 ---
 

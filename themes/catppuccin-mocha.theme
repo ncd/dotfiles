@@ -1,0 +1,5 @@
+# Catppuccin Mocha — soft pastel on dark. https://catppuccin.com
+name="Catppuccin Mocha"; bat="Catppuccin Mocha"
+bg=1e1e2e fg=cdd6f4 cursor=f5e0dc selection=585b70 surface=313244
+ansi="45475a f38ba8 a6e3a1 f9e2af 89b4fa f5c2e7 94e2d5 bac2de 585b70 f38ba8 a6e3a1 f9e2af 89b4fa f5c2e7 94e2d5 a6adc8"
+dir=b4befe branch=cba6f7 status=fab387 prompt=cba6f7 error=f38ba8 runtime=a6e3a1 k8s=89dceb duration=f9e2af

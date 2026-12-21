@@ -1,0 +1,5 @@
+# Rosé Pine — muted purple and rose, low contrast. https://rosepinetheme.com
+name="Rosé Pine"; bat="Dracula"
+bg=191724 fg=e0def4 cursor=524f67 selection=403d52 surface=26233a
+ansi="26233a eb6f92 31748f f6c177 9ccfd8 c4a7e7 ebbcba e0def4 6e6a86 eb6f92 31748f f6c177 9ccfd8 c4a7e7 ebbcba e0def4"
+dir=c4a7e7 branch=ebbcba status=f6c177 prompt=c4a7e7 error=eb6f92 runtime=9ccfd8 k8s=31748f duration=f6c177

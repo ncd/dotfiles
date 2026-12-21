@@ -12,7 +12,7 @@ jobs:
       - name: shellcheck
         run: shellcheck -S warning -x install.sh lib/*.sh scripts/*.sh bin/* claude/*.sh claude/hooks/*.sh claude/bin/* tests/*.sh tests/fake/bw
       - name: unit tests (bwx, remote)
-        run: bash tests/bwx.test.sh && bash tests/remote.test.sh && bash tests/company.test.sh
+        run: bash tests/bwx.test.sh && bash tests/remote.test.sh && bash tests/company.test.sh && bash tests/theme.test.sh
       - name: zsh syntax
         run: sudo apt-get install -y -qq zsh && for f in home/.zshrc home/.config/zsh/*.zsh home/.config/zsh/extras/*.zsh; do zsh -n "$f"; done
       - name: json
@@ -29,7 +29,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: /bin/bash tests/bwx.test.sh && /bin/bash tests/remote.test.sh && /bin/bash tests/company.test.sh
+      - run: /bin/bash tests/bwx.test.sh && /bin/bash tests/remote.test.sh && /bin/bash tests/company.test.sh && /bin/bash tests/theme.test.sh
 
   install-unix:
     needs: lint

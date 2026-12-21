@@ -52,6 +52,7 @@ install.sh / install.ps1     entry points
 lib/common.sh                logging, OS/pkg detection, link_file (backup + symlink)
 scripts/<module>.sh          one file per module
 packages/                    Brewfile, apt.txt, dnf.txt, pacman.txt
+themes/                      color themes for prompt / fzf / bat / iTerm2 (`dotfiles theme <name>`)
 home/                        files linked into $HOME (.zshrc, .config/{zsh,git,mise,starship.toml})
 vscode/                      settings.json, keybindings.json, extensions.txt
 claude/                      settings.json, merge.jq, CLAUDE.md, statusline.sh, hooks/, plugins.txt, bin/claude-profile
