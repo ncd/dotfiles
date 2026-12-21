@@ -4,6 +4,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" XDG_RUNTIME_DIR="$T/run" FAKE_BW_DIR="$T/bw" PATH="$ROOT/tests/fake:$PATH"
+# CI runners set XDG_* to the real home: pin them inside the sandbox
+export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache" XDG_STATE_HOME="$HOME/.local/state"
 unset BW_SESSION TMPDIR
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR/bwx" "$FAKE_BW_DIR"
 BWX="$ROOT/bin/bwx"
