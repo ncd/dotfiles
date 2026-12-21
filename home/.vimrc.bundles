@@ -1,0 +1,11 @@
+call plug#begin('~/.vim/bundle')
+Plug 'junegunn/fzf', { 'do': { -> fzf#install() } }
+Plug 'junegunn/fzf.vim'
+Plug 'morhetz/gruvbox'
+Plug 'preservim/nerdtree'
+Plug 'liuchengxu/vim-which-key'
+Plug 'tpope/vim-sensible'
+Plug 'tpope/vim-commentary'
+Plug 'tpope/vim-surround'
+Plug 'airblade/vim-gitgutter'
+call plug#end()

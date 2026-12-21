@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# dotfiles — one entry point to remember. `dotfiles help` lists everything.
+set -uo pipefail
+
+DIR="${DOTFILES:-$(cd "$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")/.." && pwd)}"
+[ -f "$DIR/install.sh" ] || DIR="$HOME/.dotfiles"
+. "$DIR/lib/common.sh"
+export PATH="$HOME/.local/bin:$PATH"
+load_brew >/dev/null 2>&1 || true
+
+show_md() { # render markdown nicely if bat exists
+  if has bat; then bat --style=plain --paging=auto --language=markdown "$1"
+  else ${PAGER:-less} "$1"; fi
+}
+
+cmd_help() {
+  if [ -n "${1:-}" ]; then
+    # dotfiles help git  -> only that section of the cheat sheet
+    awk -v t="$1" '/^## /{p = (tolower($0) ~ tolower(t))} p' "$DIR/docs/CHEATSHEET.md" | show_md /dev/stdin
+  else
+    show_md "$DIR/docs/CHEATSHEET.md"
+  fi
+}
+
+cmd_doctor() {
+  local bad=0 t
+  info "tools"
+  for t in git zsh starship fzf rg fd bat eza zoxide jq delta mise node gh code claude bw; do
+    if has "$t"; then printf '  ✓ %-9s %s\n' "$t" "$("$t" --version 2>/dev/null | head -1 | cut -c1-60)"
+    else printf '  ✗ %-9s missing\n' "$t"; bad=1; fi
+  done
+  info "links"
+  for t in "$HOME/.zshrc" "$HOME/.config/zsh" "$HOME/.config/starship.toml" "$HOME/.config/git/config"; do
+    if [ -L "$t" ] && [ -e "$t" ]; then echo "  ✓ ${t/#$HOME/~}"
+    else echo "  ✗ ${t/#$HOME/~} (run: dotfiles install shell git)"; bad=1; fi
+  done
+  info "git"
+  if git config user.email >/dev/null; then echo "  ✓ $(git config user.name) <$(git config user.email)>"
+  else echo "  ✗ no identity (git config --global user.email ...)"; bad=1; fi
+  info "claude"
+  local cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  if grep -q '# dotfiles' "$cfg/settings.json" 2>/dev/null; then echo "  ✓ settings merged ($cfg)"
+  else echo "  ✗ settings not merged (run: dotfiles install claude)"; bad=1; fi
+  has claude && { claude auth status >/dev/null 2>&1 && echo "  ✓ logged in" || echo "  · not logged in (run: claude)"; }
+  info "bitwarden"
+  has bw && echo "  · $(bw status 2>/dev/null | jq -r .status 2>/dev/null)" || echo "  ✗ bw missing (dotfiles install secrets)"
+  info "repo"
+  local behind; git -C "$DIR" fetch -q 2>/dev/null
+  behind="$(git -C "$DIR" rev-list --count 'HEAD..@{u}' 2>/dev/null || echo "?")"
+  echo "  · $DIR ($(git -C "$DIR" rev-parse --short HEAD), $behind commit(s) behind)"
+  [ -n "$(git -C "$DIR" status --porcelain)" ] && echo "  · uncommitted changes — commit & push them so other machines get them"
+  [ $bad = 0 ] && ok "all good" || warn "some checks failed"
+}
+
+cmd_update() { # pull config, relink, refresh zsh plugins (fast, safe)
+  git -C "$DIR" pull --ff-only || die "pull failed (local changes? run: dotfiles cd && git status)"
+  "$DIR/install.sh" shell git claude secrets
+}
+
+cmd_upgrade() { # upgrade every tool (slower)
+  case "$PKG" in
+    brew)   run brew update && run brew upgrade && run brew cleanup ;;
+    apt)    run $SUDO apt-get update -qq && run $SUDO apt-get upgrade -y ;;
+    dnf)    run $SUDO dnf upgrade -y ;;
+    pacman) run $SUDO pacman -Syu --noconfirm ;;
+  esac
+  has mise   && run mise upgrade -y
+  has claude && run claude update
+  has code   && run code --update-extensions >/dev/null 2>&1
+  "$DIR/install.sh" shell        # git pull on zsh plugins
+  ok "upgraded"
+}
+
+case "${1:-help}" in
+  help|h|-h|--help) shift; cmd_help "${1:-}" ;;
+  guide)    show_md "$DIR/docs/GUIDE.md" ;;
+  doctor)   cmd_doctor ;;
+  update)   cmd_update ;;
+  upgrade)  cmd_upgrade ;;
+  install)  shift; "$DIR/install.sh" "$@" ;;
+  onboard|offboard|companies|profiles) DOTFILES="$DIR" exec "$DIR/bin/dotfiles-company" "$@" ;;
+  edit)     ${EDITOR:-vim} "$DIR" ;;
+  path)     echo "$DIR" ;;
+  *)        die "unknown: $1 — try: dotfiles help" ;;
+esac

@@ -1,0 +1,17 @@
+# Debian / Ubuntu / WSL. Tools missing from older repos (starship, zoxide,
+# mise, eza, delta) are installed from upstream by scripts/packages.sh.
+build-essential
+ca-certificates
+curl
+wget
+git
+zsh
+vim
+unzip
+gnupg
+tree
+fzf
+ripgrep
+fd-find
+bat
+jq

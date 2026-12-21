@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# dotfiles-company — onboard / offboard a company (employer, client) on this machine.
+# Called via:  dotfiles onboard <name> | dotfiles offboard <name> | dotfiles companies
+#
+# A company = one work folder. Inside that folder everything switches automatically:
+#   git      -> company identity        (~/.gitconfig includeIf -> ~/.config/git/company-<name>.gitconfig)
+#   claude   -> company Claude profile  (~/.claude-<name>, shim ~/.local/bin/claude-<name>;
+#               a gateway URL/token goes into that profile's settings.json "env")
+#   bwx      -> company Bitwarden vault (~/.config/bwx/profiles.conf)
+#   Orca     -> separate "Orca <Name>" instance (orca-profile), created automatically
+# The "personal" profile is created by `dotfiles install claude`, not here.
+# Registry (machine-local): ~/.config/dotfiles/companies.tsv   name<TAB>dir<TAB>claude-profile
+#
+# Non-interactive flags (all optional):
+#   --dir DIR  --git-name N  --email E  --claude login|gateway|existing:<profile>|none
+#   --gateway-url URL  (token from $ONBOARD_TOKEN or prompt)  --no-bitwarden  --no-orca
+#   --no-settings  (skip merging shared Claude settings)  --yes  (accept defaults)
+set -uo pipefail
+
+DOTFILES="${DOTFILES:-$(cd "$(dirname "$0")/.." && pwd)}"
+REG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles"
+REG="$REG_DIR/companies.tsv"
+BWX_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/bwx/profiles.conf"
+BIN="$HOME/.local/bin"
+YES=0
+
+die()  { printf 'dotfiles: %s\n' "$*" >&2; exit 1; }
+say()  { printf '%s\n' "$*" >&2; }
+step() { printf '\n\033[1;34m[%s]\033[0m %s\n' "$1" "$2" >&2; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+is_tty() { [ -t 0 ] && [ -t 2 ]; }
+valid() { [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "company name must be lowercase letters/digits/-/_ (got '$1')"; }
+title() { printf '%s' "$1" | awk '{print toupper(substr($0,1,1)) substr($0,2)}'; }
+
+ask() { # ask <prompt> <default> -> answer
+  local a
+  if [ "$YES" = 1 ] || ! is_tty; then printf '%s' "$2"; return; fi
+  printf '%s%s: ' "$1" "${2:+ [$2]}" >&2; IFS= read -r a; printf '%s' "${a:-$2}"
+}
+yes_no() { # yes_no <prompt> <default y|n>
+  local a d="$2"
+  if [ "$YES" = 1 ] || ! is_tty; then [ "$d" = y ]; return; fi
+  printf '%s [%s] ' "$1" "$( [ "$d" = y ] && echo Y/n || echo y/N )" >&2; read -r a; a="${a:-$d}"
+  case "$a" in [yY]*) return 0 ;; esac; return 1
+}
+expand() { local p="${1/#\~/$HOME}"; printf '%s' "${p%/}"; }
+reg_get() { [ -f "$REG" ] && awk -F'\t' -v n="$1" '$1 == n {print $'"$2"'}' "$REG"; }
+
+# ---------------------------------------------------------------- onboard
+cmd_onboard() {
+  local name="" dir="" gname="" email="" claude_mode="" gw_url="" bw=1 orca=1 settings=1
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dir) dir="$2"; shift ;;           --git-name) gname="$2"; shift ;;
+      --email) email="$2"; shift ;;       --claude) claude_mode="$2"; shift ;;
+      --gateway-url) gw_url="$2"; shift ;; --no-bitwarden) bw=0 ;;
+      --no-orca) orca=0 ;;                --no-settings) settings=0 ;;
+      --yes|-y) YES=1 ;;                  -*) die "unknown flag $1" ;;
+      *) name="$1" ;;
+    esac; shift
+  done
+  [ -n "$name" ] || name="$(ask 'Company short name (e.g. acme)' '')"
+  valid "$name"
+  [ -n "$(reg_get "$name" 1)" ] && say "Company '$name' already onboarded — steps will be re-applied (idempotent)."
+
+  say "Onboarding '$name'. Every step can be skipped; re-run any time."
+
+  # 1. folder
+  step 1/5 "Work folder"
+  # shellcheck disable=SC2088  # "~" is shown to the user, expand() resolves it
+  dir="$(expand "${dir:-$(ask 'Folder for company repos' "~/Workspace/$name")}")"
+  mkdir -p "$dir"; say "  ✓ $dir"
+
+  # 2. git identity for repos inside the folder
+  step 2/5 "Git identity (used only inside $dir)"
+  email="${email:-$(ask 'Work email (empty = skip)' '')}"
+  if [ -n "$email" ]; then
+    gname="${gname:-$(ask 'Name for commits' "$(git config --global user.name 2>/dev/null)")}"
+    local gfile="${XDG_CONFIG_HOME:-$HOME/.config}/git/company-$name.gitconfig"
+    mkdir -p "$(dirname "$gfile")"
+    { echo "# $name — included for repos under $dir (dotfiles onboard)"
+      echo "[user]"; echo "	name = $gname"; echo "	email = $email"; } > "$gfile"
+    # git matches includeIf against the physical path (symlinks resolved)
+    local gdir; gdir="$(cd "$dir" && pwd -P)"
+    git config --global --unset-all "includeIf.gitdir:$gdir/.path" >/dev/null 2>&1 || true
+    git config --global --add "includeIf.gitdir:$gdir/.path" "$gfile"
+    say "  ✓ commits in $dir use $email   (signing key etc.: edit $gfile)"
+  else say "  · skipped"; fi
+
+  # 3. Claude profile
+  step 3/5 "Claude Code account"
+  local profile=""
+  if [ -z "$claude_mode" ]; then
+    say "  1) login   — company has Claude Team/Enterprise (sign in with work email)"
+    say "  2) gateway — company gives an API URL + token (proxy / API key)"
+    say "  3) existing profile already on this machine (e.g. default = ~/.claude)"
+    say "  4) none"
+    case "$(ask '  Choose' 1)" in
+      1) claude_mode=login ;; 2) claude_mode=gateway ;;
+      3) claude_mode="existing:$(ask '  Profile name' default)" ;; *) claude_mode=none ;;
+    esac
+  fi
+  case "$claude_mode" in
+    login|gateway) profile="$name" ;;
+    existing:*)    profile="${claude_mode#existing:}" ;;
+    none)          profile="" ;;
+    *) die "--claude must be login|gateway|existing:<profile>|none" ;;
+  esac
+  if [ -n "$profile" ]; then
+    local cdir="$HOME/.claude-$profile"; [ "$profile" = default ] && cdir="$HOME/.claude"
+    mkdir -p "$cdir"
+    if [ "$claude_mode" = gateway ]; then
+      gw_url="${gw_url:-$(ask '  Gateway base URL (ANTHROPIC_BASE_URL)' '')}"
+      local token="${ONBOARD_TOKEN:-}"
+      if [ -z "$token" ] && is_tty && [ "$YES" != 1 ]; then printf '  Token (hidden, empty = add later): ' >&2; IFS= read -rs token; echo >&2; fi
+      # gateway lives in the profile's own settings.json "env" (standard Claude Code
+      # mechanism), so CLAUDE_CONFIG_DIR alone selects it: terminal, Orca, IDEs.
+      has jq || die "jq required"
+      local sj="$cdir/settings.json"; [ -s "$sj" ] || echo '{}' > "$sj"
+      (umask 077; jq --arg u "$gw_url" --arg t "$token" '
+          .env = ((.env // {}) + (if $u != "" then {ANTHROPIC_BASE_URL: $u} else {} end)
+                               + (if $t != "" then {ANTHROPIC_AUTH_TOKEN: $t} else {} end))' "$sj" > "$sj.tmp") && mv "$sj.tmp" "$sj"
+      chmod 600 "$sj"
+      say "  ✓ gateway saved in $sj (600). Tip: keep the token in Bitwarden too: bwx -p $name set env/claude ANTHROPIC_AUTH_TOKEN=…"
+    fi
+    if [ "$settings" = 1 ] && [ -x "$DOTFILES/scripts/claude.sh" ]; then
+      CLAUDE_PROFILES="$cdir" SKIP_PLUGINS="${SKIP_PLUGINS:-0}" bash "$DOTFILES/scripts/claude.sh" >/dev/null 2>&1 \
+        && say "  ✓ shared settings / CLAUDE.md / hooks applied" || say "  ! could not apply shared settings (run: dotfiles install claude)"
+    fi
+    "$DOTFILES/claude/bin/claude-profile" shim "$name" "$profile" >/dev/null
+    say "  ✓ command: claude-$name   ·   inside $dir plain 'claude' uses this account"
+    [ "$claude_mode" = login ] && say "  → next: cd $dir && claude   then type /login and sign in with $email"
+  else say "  · skipped"; fi
+
+  # 4. Bitwarden vault for company secrets
+  step 4/5 "Company secrets (Bitwarden)"
+  if [ "$bw" = 1 ] && yes_no "  Use a separate Bitwarden account for $name?" y; then
+    mkdir -p "$(dirname "$BWX_CONF")"
+    grep -v "^${name}[[:space:]]" "$BWX_CONF" 2>/dev/null > "$BWX_CONF.tmp"; mv "$BWX_CONF.tmp" "$BWX_CONF"
+    printf '%s %s\n' "$name" "$dir" >> "$BWX_CONF"
+    say "  ✓ inside $dir, bwx uses profile '$name'"
+    if is_tty && [ "$YES" != 1 ] && has bw && yes_no "  Log in now (bwx -p $name login)?" y; then "$DOTFILES/bin/bwx" -p "$name" login || true; fi
+  else say "  · skipped"; fi
+
+  # 5. Orca instance (always, unless --no-orca): own data dir, launched with this
+  #    company's CLAUDE_CONFIG_DIR so its agents use the company account
+  step 5/5 "Orca"
+  if [ "$orca" = 1 ] && [ -n "$profile" ]; then
+    mkdir -p "$("$DOTFILES/bin/orca-profile" path "$name")"
+    if [ "$(uname -s)" = Darwin ] && [ -d /Applications/Orca.app ]; then
+      "$DOTFILES/bin/orca-profile" app "$name" 2>&1 | sed 's/^/  /' >&2
+    fi
+    say "  ✓ Orca profile '$name' (open: orca-profile $name)"
+  else say "  · skipped"; fi
+
+  mkdir -p "$REG_DIR"
+  { grep -v "^${name}	" "$REG" 2>/dev/null; printf '%s\t%s\t%s\n' "$name" "$dir" "$profile"; } > "$REG.tmp"; mv "$REG.tmp" "$REG"
+  say ""; say "✓ '$name' onboarded. See: dotfiles companies   ·   leave: dotfiles offboard $name"
+}
+
+# ---------------------------------------------------------------- offboard
+cmd_offboard() {
+  local name="${1:-}"; shift || true
+  local purge_code=0 a
+  for a in "$@"; do case "$a" in --yes|-y) YES=1 ;; --delete-code) purge_code=1 ;; esac; done
+  [ -n "$name" ] || die "usage: dotfiles offboard <name> [--delete-code]"
+  valid "$name"
+  local dir profile; dir="$(reg_get "$name" 2)"; profile="$(reg_get "$name" 3)"
+  [ -n "$dir" ] || die "'$name' is not onboarded (see: dotfiles companies)"
+  if [ "$YES" != 1 ]; then
+    is_tty || die "run in a terminal (or pass --yes)"
+    say "This removes '$name' from this machine: git identity, Claude profile (~/.claude-$name), Bitwarden data, Orca instance."
+    [ "$profile" = default ] && say "(Claude profile is 'default' = ~/.claude: it will be kept, only the shim is removed.)"
+    printf 'Type the company name to confirm: ' >&2; read -r a; [ "$a" = "$name" ] || die "cancelled"
+  fi
+  local gdir; gdir="$( (cd "$dir" 2>/dev/null && pwd -P) || echo "$dir")"
+  git config --global --unset-all "includeIf.gitdir:$gdir/.path" >/dev/null 2>&1 || true
+  git config --global --unset-all "includeIf.gitdir:$dir/.path" >/dev/null 2>&1 || true
+  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/git/company-$name.gitconfig"; say "✓ git identity removed"
+  rm -f "$BIN/claude-$name"
+  if [ -n "$profile" ] && [ "$profile" != default ] && [ "$profile" = "$name" ]; then rm -rf "$HOME/.claude-$profile"; say "✓ Claude profile removed"; fi
+  if [ -f "$BWX_CONF" ]; then grep -v "^${name}[[:space:]]" "$BWX_CONF" > "$BWX_CONF.tmp"; mv "$BWX_CONF.tmp" "$BWX_CONF"; fi
+  rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bwx/data/$name"; say "✓ Bitwarden data removed (the online account still exists)"
+  local od
+  case "$(uname -s)" in
+    Darwin) od="$HOME/Library/Application Support/orca-$name"; rm -rf "$HOME/Applications/Orca $(title "$name").app" ;;
+    Linux)  od="${XDG_CONFIG_HOME:-$HOME/.config}/orca-$name" ;;
+    *)      od="${APPDATA:-$HOME/AppData/Roaming}/orca-$name" ;;
+  esac
+  rm -rf "$od"; say "✓ Orca instance removed (quit it first if it was open)"
+  if [ "$purge_code" = 1 ]; then rm -rf "$dir"; say "✓ deleted $dir"
+  else say "· kept $dir (company code). Delete it with: rm -rf \"$dir\"   or re-run with --delete-code"; fi
+  grep -v "^${name}	" "$REG" > "$REG.tmp"; mv "$REG.tmp" "$REG"
+  say "✓ '$name' offboarded"
+}
+
+cmd_list() {
+  local pp; pp="$(sed -n 's/^claude_profile=//p' "$REG_DIR/personal.conf" 2>/dev/null)"
+  printf '  %-12s %-40s %s\n' PROFILE FOLDER CLAUDE-PROFILE
+  printf '  %-12s %-40s %s\n' personal "(everywhere else)" "${pp:-default}"
+  [ -s "$REG" ] || { say "  (no company yet — dotfiles onboard <name>)"; return; }
+  while IFS=$'\t' read -r n d p; do printf '  %-12s %-40s %s\n' "$n" "${d/#$HOME/~}" "${p:--}"; done < "$REG"
+}
+
+case "${1:-}" in
+  onboard)   shift; cmd_onboard "$@" ;;
+  offboard)  shift; cmd_offboard "$@" ;;
+  companies|profiles|list|"") cmd_list ;;
+  *) die "usage: dotfiles onboard|offboard <name> | dotfiles companies" ;;
+esac

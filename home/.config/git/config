@@ -1,0 +1,44 @@
+# Shared git config — linked to ~/.config/git/config.
+# Identity, signing key and machine-specific settings live in ~/.gitconfig
+# (written once by scripts/git.sh, never committed).
+[init]
+	defaultBranch = main
+[core]
+	autocrlf = input
+	excludesFile = ~/.config/git/ignore
+[pull]
+	rebase = true
+[push]
+	autoSetupRemote = true
+	default = current
+[fetch]
+	prune = true
+[rebase]
+	autoStash = true
+	autoSquash = true
+[rerere]
+	enabled = true
+[diff]
+	algorithm = histogram
+	colorMoved = default
+[merge]
+	conflictStyle = zdiff3
+[branch]
+	sort = -committerdate
+[help]
+	autocorrect = prompt
+[alias]
+	st = status -sb
+	lg = log --oneline --graph --decorate --all -30
+	last = log -1 HEAD --stat
+	unstage = reset HEAD --
+	amend = commit --amend --no-edit
+	wip = !git add -A && git commit -m wip --no-verify
+[difftool "vscode"]
+	cmd = code --wait --diff $LOCAL $REMOTE
+[mergetool "vscode"]
+	cmd = code --wait --merge $REMOTE $LOCAL $BASE $MERGED
+[diff]
+	tool = vscode
+[merge]
+	tool = vscode

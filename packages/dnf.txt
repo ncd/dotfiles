@@ -1,0 +1,17 @@
+# Fedora / RHEL
+@development-tools
+curl
+wget
+git
+zsh
+vim-enhanced
+unzip
+gnupg2
+tree
+fzf
+ripgrep
+fd-find
+bat
+jq
+zoxide
+git-delta

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Minimal fake Bitwarden CLI for tests. State: $FAKE_BW_DIR/items.json
+set -uo pipefail
+DB="${BITWARDENCLI_APPDATA_DIR:-$FAKE_BW_DIR}/items.json"; [ -f "$DB" ] || echo "[]" > "$DB"
+locked() { [ "${BW_SESSION:-}" = SESSION123 ] || { echo "Vault is locked." >&2; exit 1; }; }
+case "$1 ${2:-}" in
+  "status "*)        st=locked; [ "${BW_SESSION:-}" = SESSION123 ] && st=unlocked
+                     echo "{\"status\":\"$st\",\"userEmail\":\"t@example.com\"}" ;;
+  "unlock "*)        echo SESSION123 ;;
+  "--version "*)     echo 2099.1.0 ;;
+  "list items")      locked; q=""; [ "${3:-}" = --search ] && q="${4:-}"
+                     jq --arg q "$q" '[.[] | select((.name|ascii_downcase) | contains($q|ascii_downcase))]' "$DB" ;;
+  "get item")        locked; jq --arg id "$3" '.[] | select(.id==$id)' "$DB" ;;
+  "get template")    echo '{"type":1,"name":"","notes":null,"fields":[],"login":null,"secureNote":null}' ;;
+  "get totp")        locked; echo 123456 ;;
+  "encode "*)        base64 | tr -d '\n' ;;
+  "create item")     locked; item=$(printf '%s' "$3" | base64 -d | jq --arg id "id-$RANDOM" '.id=$id')
+                     jq --argjson i "$item" '. + [$i]' "$DB" > "$DB.tmp" && mv "$DB.tmp" "$DB"; echo "$item" ;;
+  "edit item")       locked; item=$(printf '%s' "$4" | base64 -d | jq --arg id "$3" '.id=$id')
+                     jq --argjson i "$item" --arg id "$3" 'map(if .id==$id then $i else . end)' "$DB" > "$DB.tmp" && mv "$DB.tmp" "$DB"; echo "$item" ;;
+  "generate "*)      echo 'Gen3rated-Pass!' ;;
+  "lock "*|"sync "*) locked; echo ok ;;
+  *)                 echo "fake bw: unsupported: $*" >&2; exit 2 ;;
+esac

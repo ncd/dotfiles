@@ -1,0 +1,65 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -S warning -x install.sh lib/*.sh scripts/*.sh bin/* claude/*.sh claude/hooks/*.sh claude/bin/* tests/*.sh tests/fake/bw
+      - name: unit tests (bwx, remote)
+        run: bash tests/bwx.test.sh && bash tests/remote.test.sh && bash tests/company.test.sh
+      - name: zsh syntax
+        run: sudo apt-get install -y -qq zsh && for f in home/.zshrc home/.config/zsh/*.zsh home/.config/zsh/extras/*.zsh; do zsh -n "$f"; done
+      - name: json
+        run: |
+          jq empty claude/settings.json
+          jq -s -f claude/merge.jq <(echo '{}') claude/settings.json >/dev/null
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          Invoke-ScriptAnalyzer -Path install.ps1, windows/profile.ps1 -Severity Error -EnableExit
+
+  unit-macos:            # bash 3.2 + BSD tools
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: /bin/bash tests/bwx.test.sh && /bin/bash tests/remote.test.sh && /bin/bash tests/company.test.sh
+
+  install-unix:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install (non-interactive, no plugins)
+        env: { SKIP_PLUGINS: "1" }
+        run: ./install.sh --yes packages shell git runtimes claude
+      - name: shell starts cleanly
+        run: zsh -i -c 'echo ok; command -v starship zoxide fzf rg'
+
+  install-fedora:
+    needs: lint
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - run: dnf install -y git sudo
+      - uses: actions/checkout@v4
+      - run: SKIP_PLUGINS=1 ./install.sh --yes packages shell git
+      - run: zsh -i -c 'echo ok'
+
+  install-windows:
+    needs: lint
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./install.ps1 -Modules shell,git -DryRun

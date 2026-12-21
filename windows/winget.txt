@@ -1,0 +1,22 @@
+# winget package ids — `winget search <name>` to find more
+Git.Git                       # also provides Git Bash (required by Claude Code hooks)
+GitHub.cli
+Microsoft.PowerShell
+Microsoft.WindowsTerminal
+Microsoft.VisualStudioCode
+junegunn.fzf
+BurntSushi.ripgrep.MSVC
+sharkdp.fd
+sharkdp.bat
+eza-community.eza
+ajeetdsouza.zoxide
+dandavison.delta
+jqlang.jq
+MikeFarah.yq
+Starship.Starship
+jdx.mise
+Bitwarden.CLI                 # `bw`, wrapped by `bwx`
+Tailscale.Tailscale           # private network for `remote`
+DEVCOM.JetBrainsMonoNerdFont
+# vim.vim
+# Kubernetes.kubectl

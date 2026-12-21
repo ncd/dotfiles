@@ -1,0 +1,540 @@
+#!/usr/bin/env bash
+# bwx — short, memorable commands on top of the Bitwarden CLI (`bw`).
+# Docs: docs/GUIDE.md (Bitwarden)   ·   Run `bwx help` for the cheat sheet.
+#
+# Design goals (keep these when editing):
+#   - only depends on `bw` + `jq` (+ optional fzf / clipboard tool)
+#   - only uses long-standing, documented `bw` commands
+#   - bash 3.2 compatible (macOS), works in Git Bash on Windows
+set -uo pipefail
+
+VERSION="1.0.0"
+TTL="${BWX_TTL:-28800}"            # seconds an unlock stays valid (default 8h)
+CLEAR_AFTER="${BWX_CLEAR:-30}"     # seconds before clipboard is cleared
+export BW_NOINTERACTION=true       # never let bw prompt unexpectedly
+
+# ---------------------------------------------------------------- helpers
+die()  { printf 'bwx: %s\n' "$*" >&2; exit 1; }
+note() { printf '%s\n' "$*" >&2; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+is_tty() { [ -t 0 ] && [ -t 2 ]; }
+
+need() {
+  has bw || die "chưa cài Bitwarden CLI. Chạy: dotfiles install secrets"
+  has jq || die "cần jq"
+}
+
+state_dir() {
+  local d
+  if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "${XDG_RUNTIME_DIR}" ]; then d="$XDG_RUNTIME_DIR/bwx"
+  elif [ -n "${TMPDIR:-}" ] && [ "$(uname -s)" = Darwin ]; then d="${TMPDIR%/}/bwx"   # per-user on macOS
+  else d="${XDG_CACHE_HOME:-$HOME/.cache}/bwx"; fi
+  (umask 077; mkdir -p "$d") && chmod 700 "$d" 2>/dev/null
+  printf '%s' "$d"
+}
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bwx"
+PROFILE="" SESSION_FILE=""
+
+# Profile = separate Bitwarden account with its own data dir + session.
+#   priority: -p/--profile flag > $BWX_PROFILE > directory rules in profiles.conf > personal
+# profiles.conf (machine-local, not in git), one rule per line:  <profile> <directory>
+#   work  ~/Workspace/company
+profile_for_dir() {
+  local conf="$CONF_DIR/profiles.conf" best="" bestlen=0 name dir
+  [ -f "$conf" ] || { echo personal; return; }
+  while read -r name dir; do
+    case "$name" in ''|\#*) continue ;; esac
+    dir="${dir/#\~/$HOME}"; dir="${dir%/}"
+    case "$PWD/" in "$dir"/*) [ ${#dir} -gt $bestlen ] && { best="$name"; bestlen=${#dir}; } ;; esac
+  done < "$conf"
+  echo "${best:-personal}"
+}
+
+init_profile() {
+  PROFILE="${1:-${BWX_PROFILE:-$(profile_for_dir)}}"
+  [[ "$PROFILE" =~ ^[A-Za-z0-9_-]+$ ]] || die "tên profile không hợp lệ: $PROFILE"
+  if [ "$PROFILE" != personal ]; then
+    # bw supports one account per data dir; this keeps accounts fully separate
+    export BITWARDENCLI_APPDATA_DIR="$CONF_DIR/data/$PROFILE"
+    (umask 077; mkdir -p "$BITWARDENCLI_APPDATA_DIR")
+  fi
+  SESSION_FILE="$(state_dir)/session-$PROFILE"
+  # an exported BW_SESSION belongs to whichever account set it; don't trust it across profiles
+  [ "${BWX_SESSION_PROFILE:-}" = "$PROFILE" ] || unset BW_SESSION
+}
+
+load_session() {
+  # The session file wins over the environment: it is refreshed by every unlock,
+  # while an exported BW_SESSION may be stale.
+  if [ -f "$SESSION_FILE" ]; then
+    local exp sess
+    if read -r exp sess < "$SESSION_FILE" && [ "$(date +%s)" -lt "${exp:-0}" ]; then
+      export BW_SESSION="$sess"; return 0
+    fi
+    rm -f "$SESSION_FILE"
+  fi
+  [ -n "${BW_SESSION:-}" ]
+}
+
+save_session() {
+  (umask 077; printf '%s %s\n' "$(( $(date +%s) + TTL ))" "$1" > "$SESSION_FILE")
+  export BW_SESSION="$1" BWX_SESSION_PROFILE="$PROFILE"
+}
+
+status_json() { bw status 2>/dev/null || echo '{"status":"unknown"}'; }
+
+do_unlock() {
+  local st sess
+  st="$(status_json | jq -r .status)"
+  [ "$st" = unauthenticated ] && die "chưa đăng nhập. Chạy: bwx login"
+  is_tty || die "vault đang khoá. Chạy 'bwx unlock' trong terminal."
+  note "🔐 Mở khoá Bitwarden [$PROFILE] (hết hạn sau $((TTL / 3600))h)"
+  sess="$(BW_NOINTERACTION="" bw unlock --raw)" || die "unlock thất bại"
+  [ -n "$sess" ] || die "unlock thất bại"
+  save_session "$sess"
+}
+
+# Make sure the vault is unlocked (used before write operations).
+ensure_unlocked() {
+  if load_session && [ "$(status_json | jq -r .status)" = unlocked ]; then return 0; fi
+  do_unlock
+}
+
+# Run bw; if it fails because the vault is locked, unlock once and retry.
+bwc() {
+  local out err rc
+  err="$(mktemp)"
+  load_session || true
+  out="$(bw "$@" 2>"$err")"; rc=$?
+  if [ $rc -ne 0 ] && grep -qiE 'locked|session key|not logged in|unlock' "$err"; then
+    do_unlock
+    out="$(bw "$@" 2>"$err")"; rc=$?
+  fi
+  if [ $rc -ne 0 ]; then local msg; msg="$(cat "$err")"; rm -f "$err"; die "${msg:-bw $1 thất bại}"; fi
+  rm -f "$err"
+  printf '%s' "$out"
+}
+
+# ---------------------------------------------------------------- clipboard
+clip_copy() {
+  if has pbcopy; then pbcopy
+  elif [ -n "${WAYLAND_DISPLAY:-}" ] && has wl-copy; then wl-copy
+  elif has xclip; then xclip -selection clipboard
+  elif has xsel; then xsel -ib
+  elif has clip.exe; then clip.exe
+  else return 1; fi
+}
+clip_paste() {
+  if has pbpaste; then pbpaste
+  elif [ -n "${WAYLAND_DISPLAY:-}" ] && has wl-paste; then wl-paste -n
+  elif has xclip; then xclip -o -selection clipboard
+  elif has xsel; then xsel -ob
+  elif has powershell.exe; then powershell.exe -NoProfile -Command Get-Clipboard | tr -d '\r'
+  fi
+}
+copy_secret() { # copy_secret <value> <label>
+  printf '%s' "$1" | clip_copy || die "không tìm thấy công cụ clipboard (pbcopy/wl-copy/xclip/clip.exe)"
+  note "📋 Đã copy $2 — tự xoá sau ${CLEAR_AFTER}s"
+  local h; h="$(printf '%s' "$1" | cksum)"
+  ( sleep "$CLEAR_AFTER"
+    [ "$(clip_paste 2>/dev/null | cksum)" = "$h" ] && printf '' | clip_copy
+  ) >/dev/null 2>&1 &
+}
+
+# ---------------------------------------------------------------- items
+is_uuid() { [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
+
+pick_from() { # pick_from <items-json> -> item json
+  local items="$1" id
+  if is_tty && has fzf; then
+    id="$(jq -r '.[] | [.name, (.login.username // ""), (.login.uris[0].uri // ""), .id] | @tsv' <<<"$items" \
+      | fzf --delimiter='\t' --with-nth=1,2,3 --height=40% --layout=reverse --prompt='bitwarden> ' | awk -F'\t' '{print $4}')"
+    [ -n "$id" ] || exit 130
+    jq --arg id "$id" '.[] | select(.id == $id)' <<<"$items"
+  else
+    note "Có nhiều kết quả, hãy gõ tên cụ thể hơn:"
+    jq -r '.[] | "  \(.name)\t\(.login.username // "")"' <<<"$items" >&2
+    exit 1
+  fi
+}
+
+# resolve <query> -> one item JSON (exact name match wins, else fuzzy pick)
+resolve() {
+  local q="$1" items exact n
+  if is_uuid "$q"; then bwc get item "$q"; return; fi
+  items="$(bwc list items --search "$q")" || exit 1
+  exact="$(jq --arg q "$q" '[.[] | select((.name | ascii_downcase) == ($q | ascii_downcase))]' <<<"$items")"
+  n="$(jq length <<<"$exact")"
+  [ "$n" -eq 1 ] && { jq '.[0]' <<<"$exact"; return; }
+  [ "$n" -gt 1 ] && items="$exact"
+  n="$(jq length <<<"$items")"
+  case "$n" in
+    0) die "không tìm thấy '$q' (thử: bwx sync, hoặc bwx find $q)" ;;
+    1) jq '.[0]' <<<"$items" ;;
+    *) pick_from "$items" ;;
+  esac
+}
+
+# extract <item-json> <what>  (password|user|url|note|otp|<custom field>)
+extract() {
+  local item="$1" what="${2:-password}" v
+  case "$what" in
+    password|pass|pw|p) v="$(jq -r '.login.password // empty' <<<"$item")" ;;
+    user|username|u)    v="$(jq -r '.login.username // empty' <<<"$item")" ;;
+    url|uri)            v="$(jq -r '.login.uris[0].uri // empty' <<<"$item")" ;;
+    note|notes|n)       v="$(jq -r '.notes // empty' <<<"$item")" ;;
+    otp|totp|code)      v="$(bwc get totp "$(jq -r .id <<<"$item")")" ;;
+    *) v="$(jq -r --arg f "$what" '(.fields // [])[] | select(.name == $f) | .value' <<<"$item" | head -1)" ;;
+  esac
+  [ -n "$v" ] || die "'$(jq -r .name <<<"$item")' không có '$what'"
+  printf '%s' "$v"
+}
+
+# env_lines <item-json> -> KEY<TAB>VALUE lines (custom fields + KEY=VALUE lines in notes)
+env_lines() {
+  jq -r '
+    ((.fields // [])[] | select(.name | test("^[A-Za-z_][A-Za-z0-9_]*$")) | [.name, (.value // "")] | @tsv),
+    ((.notes // "") | split("\n")[] | capture("^\\s*(export\\s+)?(?<k>[A-Za-z_][A-Za-z0-9_]*)=(?<v>.*)$")?
+       | [.k, (.v | sub("^\"(?<x>.*)\"$"; "\(.x)") | sub("^'"'"'(?<x>.*)'"'"'$"; "\(.x)"))] | @tsv)
+  ' <<<"$1"
+}
+
+new_note_item() { # new_note_item <name> -> secure-note JSON (not yet saved)
+  bw get template item | jq --arg n "$1" '.type = 2 | .name = $n | .notes = "" | .secureNote = {type: 0} | .login = null | .fields = []'
+}
+
+# parse KEY=VALUE args or an env file into a JSON object
+pairs_to_json() {
+  local obj='{}' line k v
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    case "$line" in ''|\#*) continue ;; esac
+    line="$(printf '%s' "$line" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//')"
+    k="${line%%=*}"; v="${line#*=}"
+    [[ "$k" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { note "bỏ qua dòng: $k"; continue; }
+    case "$v" in \"*\") v="${v#\"}"; v="${v%\"}" ;; \'*\') v="${v#\'}"; v="${v%\'}" ;; esac
+    obj="$(jq --arg k "$k" --arg v "$v" '.[$k] = $v' <<<"$obj")"
+  done
+  printf '%s' "$obj"
+}
+
+upsert_fields() { # upsert_fields <item-name> <json-object>
+  local name="$1" obj="$2" item id
+  ensure_unlocked
+  item="$(bwc list items --search "$name" | jq --arg q "$name" '[.[] | select(.name == $q)] | .[0] // empty')"
+  if [ -z "$item" ]; then
+    note "Tạo secure note mới: $name"
+    item="$(new_note_item "$name")"; id=""
+  else
+    id="$(jq -r .id <<<"$item")"
+  fi
+  item="$(jq --argjson o "$obj" '
+    .fields = (((.fields // []) | map(select(.name as $n | ($o | has($n)) | not)))
+               + ($o | to_entries | map({name: .key, value: .value, type: 1, linkedId: null})))' <<<"$item")"
+  local enc; enc="$(printf '%s' "$item" | bw encode)"
+  if [ -z "$id" ]; then bwc create item "$enc" >/dev/null; else bwc edit item "$id" "$enc" >/dev/null; fi
+  note "✓ Đã lưu $(jq 'length' <<<"$obj") biến vào '$name': $(jq -r 'keys | join(", ")' <<<"$obj")"
+}
+
+# ---------------------------------------------------------------- commands
+cmd_help() {
+  cat <<'EOF'
+bwx — Bitwarden cho người lười nhớ lệnh            (dotfiles guide)
+
+HẰNG NGÀY
+  bwx                       chọn item bằng fzf → copy password
+  bwx cp <tên> [gì]         copy vào clipboard (tự xoá sau 30s)
+  bwx get <tên> [gì]        in ra stdout (dùng trong script)
+      [gì] = password (mặc định) | user | otp | url | note | <tên custom field>
+  bwx find <từ khoá>        tìm item
+  bwx show <tên>            xem thông tin (không lộ password)
+  bwx gen [độ dài]          tạo password ngẫu nhiên (mặc định 24) và copy
+  bwx gen --words [n]       tạo passphrase dễ nhớ (mặc định 5 từ)
+
+THÊM / SỬA
+  bwx add <tên> [user] [url]        tạo login mới với password ngẫu nhiên
+  bwx set <item> KEY=VALUE ...      lưu biến môi trường vào item (tạo nếu chưa có)
+  bwx import-env <item> <file>      nhập cả file .env / export KEY=... vào item
+
+SECRET CHO DEV (thay cho việc để password trong ~/.zshrc.local)
+  bwx load <item> [item...]         nạp biến vào shell hiện tại
+  bwx run <item> [...] -- <lệnh>    chạy 1 lệnh với biến môi trường từ item
+  bwx env <item> [--pwsh]           in ra dạng export (để eval)
+
+FILE CẤU HÌNH DỰ ÁN (.env, yaml…)
+  bwx inject                        render mọi *.tpl / *.tpl.* ở thư mục hiện tại
+  bwx inject app.tpl.yaml -o -      render 1 file ra màn hình
+      placeholder: {{bw:env/myapp#DB_URL}}  ({{bw:Tên item}} = password)
+  bwx dotenv env/myapp > .env       ghi item thành file .env
+
+VAULT CÔNG TY (tạo bằng: dotfiles onboard <cty>)
+  trong thư mục công ty, mọi lệnh bwx tự dùng vault công ty
+  bwx -p <cty> <lệnh>               chỉ rõ vault công ty khi đứng ở chỗ khác
+  bwx profiles                      đang dùng vault nào, quy tắc theo thư mục
+
+PHIÊN LÀM VIỆC
+  bwx login [--eu|--server URL]     đăng nhập lần đầu trên máy
+  bwx unlock / bwx lock             mở / khoá vault (unlock tự hết hạn sau 8h)
+  bwx sync                          kéo dữ liệu mới từ server
+  bwx status                        trạng thái hiện tại
+  bwx backup [thư mục]              export mã hoá bằng mật khẩu riêng
+  bwx doctor                        kiểm tra cài đặt
+EOF
+}
+
+cmd_login() {
+  local server=""
+  case "${1:-}" in
+    --eu) server="https://vault.bitwarden.eu" ;;
+    --us) server="https://vault.bitwarden.com" ;;
+    --server) server="${2:?thiếu URL}" ;;
+  esac
+  [ -n "$server" ] && bw config server "$server" >/dev/null && note "server: $server"
+  local st; st="$(status_json | jq -r .status)"
+  if [ "$st" != unauthenticated ]; then note "Đã đăng nhập ($(status_json | jq -r .userEmail)). Dùng: bwx unlock"; return; fi
+  local sess
+  sess="$(BW_NOINTERACTION="" bw login --raw)" || die "login thất bại"
+  [ -n "$sess" ] && save_session "$sess"
+  note "✓ Đăng nhập xong. Vault đã mở khoá trong $((TTL / 3600))h."
+}
+
+cmd_status() {
+  load_session || true
+  status_json | jq -r --arg f "$SESSION_FILE" '
+    "trạng thái : \(.status)",
+    "tài khoản  : \(.userEmail // "-")",
+    "server     : \(.serverUrl // "https://vault.bitwarden.com")",
+    "sync cuối  : \(.lastSync // "-")"'
+  if [ -f "$SESSION_FILE" ]; then
+    local exp; read -r exp _ < "$SESSION_FILE"
+    note "hết hạn    : sau $(( (exp - $(date +%s)) / 60 )) phút"
+  fi
+}
+
+cmd_gen() {
+  local out
+  if [ "${1:-}" = --words ]; then out="$(bw generate -p --words "${2:-5}" --separator - --capitalize --includeNumber)"
+  else out="$(bw generate -ulns --length "${1:-24}")"; fi
+  if is_tty && [ -t 1 ]; then copy_secret "$out" "password mới"; else printf '%s\n' "$out"; fi
+}
+
+cmd_add() {
+  local name="${1:?cách dùng: bwx add <tên> [user] [url]}" user="${2:-}" url="${3:-}" pass item
+  pass="$(bw generate -ulns --length 24)"
+  if is_tty; then
+    printf 'Password (Enter = dùng password ngẫu nhiên): ' >&2
+    local typed; IFS= read -rs typed; echo >&2
+    [ -n "$typed" ] && pass="$typed"
+  fi
+  item="$(bw get template item | jq --arg n "$name" --arg u "$user" --arg p "$pass" --arg url "$url" '
+    .type = 1 | .name = $n | .notes = null | .fields = [] |
+    .login = {username: (if $u == "" then null else $u end), password: $p, totp: null,
+              uris: (if $url == "" then [] else [{match: null, uri: $url}] end)}')"
+  ensure_unlocked
+  bwc create item "$(printf '%s' "$item" | bw encode)" >/dev/null
+  note "✓ Đã tạo '$name'"
+  is_tty && copy_secret "$pass" "password của '$name'"
+}
+
+cmd_env() {
+  local fmt=sh args=() q item k v sq="'" dq='"' bs='\'
+  for q in "$@"; do
+    case "$q" in --pwsh) fmt=pwsh ;; --dotenv) fmt=dotenv ;; *) args+=("$q") ;; esac
+  done
+  [ ${#args[@]} -gt 0 ] || die "cách dùng: bwx env <item> [--pwsh]"
+  for q in "${args[@]}"; do
+    item="$(resolve "$q")" || exit 1
+    while IFS=$'\t' read -r k v; do
+      [ -z "$k" ] && continue
+      # quote via variables: ${v//\'/...} behaves differently across bash versions
+      case "$fmt" in
+        pwsh)   printf "\$env:%s='%s'\n" "$k" "${v//$sq/$sq$sq}" ;;
+        dotenv) v="${v//$bs/$bs$bs}"; printf '%s="%s"\n' "$k" "${v//$dq/$bs$dq}" ;;
+        *)      printf "export %s='%s'\n" "$k" "${v//$sq/$sq\\$sq$sq}" ;;
+      esac
+    done < <(env_lines "$item")
+  done
+}
+
+cmd_run() {
+  local items=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do items+=("$1"); shift; done
+  [ "${1:-}" = -- ] && shift
+  [ ${#items[@]} -gt 0 ] && [ $# -gt 0 ] || die "cách dùng: bwx run <item> [item...] -- <lệnh>"
+  local exports; exports="$(cmd_env "${items[@]}")" || exit 1
+  eval "$exports"
+  exec "$@"
+}
+
+# inject: render templates, replacing {{bw:ITEM}} / {{bw:ITEM#FIELD}} with vault values.
+#   bwx inject                     every *.tpl / *.tpl.* file under the current dir
+#   bwx inject a.tpl.yaml [-o out] one file (-o - = stdout)
+tpl_output() { # .env.tpl -> .env ; config.tpl.yaml -> config.yaml
+  case "$1" in *.tpl) printf '%s' "${1%.tpl}" ;; *.tpl.*) printf '%s' "${1/.tpl./.}" ;; *) printf '%s.out' "$1" ;; esac
+}
+render_one() { # render_one <template> <output|->
+  local tpl="$1" out="$2" refs ref item_name what item map='{}' cache key
+  cache="$(mktemp -d)"
+  refs="$(grep -oE '\{\{ *bw:[^}]+\}\}' "$tpl" | sort -u)" || true
+  while IFS= read -r ref; do
+    [ -z "$ref" ] && continue
+    key="$(printf '%s' "$ref" | sed -E 's/^\{\{ *bw://; s/ *\}\}$//')"
+    item_name="${key%%#*}"; what="password"; [ "$item_name" != "$key" ] && what="${key#*#}"
+    local cf; cf="$cache/$(printf '%s' "$item_name" | cksum | cut -d' ' -f1)"
+    [ -f "$cf" ] || { resolve "$item_name" > "$cf" || { rm -rf "$cache"; exit 1; }; }
+    item="$(cat "$cf")"
+    map="$(jq --arg k "$ref" --arg v "$(extract "$item" "$what")" '.[$k] = $v' <<<"$map")" || { rm -rf "$cache"; exit 1; }
+  done <<<"$refs"
+  rm -rf "$cache"
+  local rendered
+  rendered="$(jq -Rrs --argjson m "$map" 'reduce ($m | to_entries[]) as $e (.; split($e.key) | join($e.value))' "$tpl")"
+  if [ "$out" = - ]; then printf '%s\n' "$rendered"; return; fi
+  (umask 077; printf '%s\n' "$rendered" > "$out")
+  note "✓ $tpl → $out ($(jq length <<<"$map") secret)"
+  if git -C "$(dirname "$out")" rev-parse >/dev/null 2>&1 && ! git -C "$(dirname "$out")" check-ignore -q "$(basename "$out")"; then
+    note "⚠️  $out KHÔNG nằm trong .gitignore — thêm vào trước khi commit!"
+  fi
+}
+cmd_inject() {
+  local out="" files=() f
+  while [ $# -gt 0 ]; do
+    case "$1" in -o|--out) out="${2:?thiếu file output}"; shift ;; *) files+=("$1") ;; esac
+    shift
+  done
+  if [ ${#files[@]} -eq 0 ]; then
+    while IFS= read -r f; do files+=("$f"); done < <(find . -maxdepth 3 \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.tpl' -o -name '*.tpl.*' \) -print | sed 's#^\./##')
+    [ ${#files[@]} -gt 0 ] || die "không có file *.tpl nào ở đây (vd: .env.tpl, config.tpl.yaml)"
+  fi
+  [ -n "$out" ] && [ ${#files[@]} -gt 1 ] && die "-o chỉ dùng với 1 file"
+  for f in "${files[@]}"; do
+    [ -f "$f" ] || die "không có file $f"
+    render_one "$f" "${out:-$(tpl_output "$f")}"
+  done
+}
+
+cmd_profiles() {
+  echo "profile hiện tại: $PROFILE  (thư mục: $PWD)"
+  echo "các profile đã login trên máy này:"
+  echo "  personal$( [ "$PROFILE" = personal ] && echo '  ←')"
+  local d; for d in "$CONF_DIR"/data/*/; do
+    [ -d "$d" ] && { d="${d%/}"; d="${d##*/}"; echo "  $d$( [ "$PROFILE" = "$d" ] && echo '  ←')"; }
+  done
+  echo "quy tắc theo thư mục ($CONF_DIR/profiles.conf):"
+  if [ -f "$CONF_DIR/profiles.conf" ]; then sed 's/^/  /' "$CONF_DIR/profiles.conf"; else echo "  (chưa có) — ví dụ: echo 'work ~/Workspace/company' >> $CONF_DIR/profiles.conf"; fi
+}
+
+cmd_forget() { # wipe a profile from this machine (does NOT delete the online account)
+  [ "$PROFILE" = personal ] && die "không xoá profile personal bằng lệnh này (dùng: bwx logout)"
+  is_tty || die "cần chạy trong terminal"
+  printf 'Xoá toàn bộ dữ liệu Bitwarden profile [%s] khỏi máy này? Gõ tên profile để xác nhận: ' "$PROFILE" >&2
+  local a; read -r a; [ "$a" = "$PROFILE" ] || die "huỷ"
+  bw logout >/dev/null 2>&1 || true
+  rm -rf "$BITWARDENCLI_APPDATA_DIR" "$SESSION_FILE"
+  if [ -f "$CONF_DIR/profiles.conf" ]; then
+    grep -v "^${PROFILE}[[:space:]]" "$CONF_DIR/profiles.conf" > "$CONF_DIR/profiles.conf.tmp" || true
+    mv "$CONF_DIR/profiles.conf.tmp" "$CONF_DIR/profiles.conf"
+  fi
+  note "✓ Đã xoá profile [$PROFILE] khỏi máy. Tài khoản online vẫn còn — xoá ở web vault nếu muốn."
+}
+
+cmd_show() {
+  local item; item="$(resolve "${1:?cách dùng: bwx show <tên>}")" || exit 1
+  jq -r '
+    "tên     : \(.name)",
+    "user    : \(.login.username // "-")",
+    "url     : \((.login.uris // []) | map(.uri) | join(", ") | if . == "" then "-" else . end)",
+    "otp     : \(if .login.totp then "có (bwx cp \"\(.name)\" otp)" else "-" end)",
+    "fields  : \((.fields // []) | map(.name) | join(", ") | if . == "" then "-" else . end)",
+    "sửa lúc : \(.revisionDate)",
+    "id      : \(.id)"' <<<"$item"
+}
+
+cmd_find() {
+  bwc list items --search "${1:-}" | jq -r '.[] | [.name, (.login.username // ""), (.login.uris[0].uri // "")] | @tsv' \
+    | { if has column; then column -t -s "$(printf '\t')"; else cat; fi; }
+}
+
+cmd_backup() {
+  local dir="${1:-$HOME/Backups}" file
+  mkdir -p "$dir"
+  file="$dir/bitwarden-$(date +%Y%m%d).json"
+  note "Export mã hoá. Bạn sẽ được hỏi master password, rồi 1 mật khẩu RIÊNG cho file backup."
+  note "→ Ghi nhớ mật khẩu file backup; mất nó thì không khôi phục được file này."
+  ensure_unlocked
+  printf 'Mật khẩu cho file backup: ' >&2; local p1 p2; IFS= read -rs p1; echo >&2
+  printf 'Nhập lại: ' >&2; IFS= read -rs p2; echo >&2
+  [ -n "$p1" ] && [ "$p1" = "$p2" ] || die "mật khẩu không khớp"
+  BW_NOINTERACTION="" bw export --format encrypted_json --password "$p1" --output "$file" >/dev/null || die "export thất bại"
+  chmod 600 "$file"
+  note "✓ $file  (khôi phục: Bitwarden web → Tools → Import data → Bitwarden (json))"
+}
+
+cmd_doctor() {
+  local ok=1
+  for t in bw jq fzf; do
+    if has "$t"; then printf '  ✓ %-5s %s\n' "$t" "$($t --version 2>/dev/null | head -1)"
+    else printf '  ✗ %-5s chưa cài\n' "$t"; [ "$t" = fzf ] || ok=0; fi
+  done
+  if printf '' | clip_copy 2>/dev/null; then echo "  ✓ clipboard"; else echo "  ✗ clipboard (cài wl-clipboard hoặc xclip)"; fi
+  echo "  · session  $SESSION_FILE"
+  has bw && cmd_status
+  [ $ok = 1 ]
+}
+
+# ---------------------------------------------------------------- main
+main() {
+  local prof=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -p|--profile) prof="${2:?thiếu tên profile}"; shift 2 ;;
+      --work)       prof=work; shift ;;
+      --personal)   prof=personal; shift ;;
+      *) break ;;
+    esac
+  done
+  init_profile "$prof"
+  local cmd="${1:-}"; [ $# -gt 0 ] && shift
+  case "$cmd" in
+    -h|--help|help) cmd_help; return ;;
+    -v|--version|version) echo "bwx $VERSION"; return ;;
+  esac
+  need
+  case "$cmd" in
+    "")            local item; item="$(pick_from "$(bwc list items)")" || exit 1
+                   copy_secret "$(extract "$item" password)" "password của '$(jq -r .name <<<"$item")'" ;;
+    cp|copy|c)     local item; item="$(resolve "${1:?cách dùng: bwx cp <tên> [gì]}")" || exit 1
+                   copy_secret "$(extract "$item" "${2:-password}")" "${2:-password} của '$(jq -r .name <<<"$item")'" ;;
+    get|g)         local item; item="$(resolve "${1:?cách dùng: bwx get <tên> [gì]}")" || exit 1
+                   extract "$item" "${2:-password}"; [ -t 1 ] && echo ;;
+    find|ls|search|f) cmd_find "$@" ;;
+    show|info|s)   cmd_show "$@" ;;
+    gen|generate)  cmd_gen "$@" ;;
+    add|new)       cmd_add "$@" ;;
+    set)           local name="${1:?cách dùng: bwx set <item> KEY=VALUE ...}"; shift
+                   [ $# -gt 0 ] || die "thiếu KEY=VALUE"
+                   upsert_fields "$name" "$(printf '%s\n' "$@" | pairs_to_json)" ;;
+    import-env)    local name="${1:?cách dùng: bwx import-env <item> <file>}" file="${2:?thiếu file}"
+                   [ -f "$file" ] || die "không có file $file"
+                   upsert_fields "$name" "$(pairs_to_json < "$file")" ;;
+    env)           cmd_env "$@" ;;
+    load)          die "'bwx load' cần chạy qua shell function (mở terminal mới sau khi cài dotfiles)" ;;
+    run)           cmd_run "$@" ;;
+    inject|render) cmd_inject "$@" ;;
+    dotenv)        cmd_env "$@" --dotenv ;;
+    profiles|profile|whoami) cmd_profiles ;;
+    forget)        cmd_forget ;;
+    login)         cmd_login "$@" ;;
+    logout)        rm -f "$SESSION_FILE"; BW_NOINTERACTION="" bw logout ;;
+    unlock|u)      rm -f "$SESSION_FILE"; unset BW_SESSION; do_unlock; note "✓ Đã mở khoá" ;;
+    lock|l)        rm -f "$SESSION_FILE"; bw lock >/dev/null 2>&1; note "🔒 Đã khoá" ;;
+    sync)          bwc sync >/dev/null && note "✓ Đã sync" ;;
+    status|st)     cmd_status ;;
+    backup|export) cmd_backup "$@" ;;
+    doctor)        cmd_doctor ;;
+    *)             # shortcut: `bwx github` == `bwx cp github`
+                   local item; item="$(resolve "$cmd")" || exit 1
+                   copy_secret "$(extract "$item" "${1:-password}")" "${1:-password} của '$(jq -r .name <<<"$item")'" ;;
+  esac
+}
+
+main "$@"

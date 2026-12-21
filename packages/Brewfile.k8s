@@ -1,0 +1,5 @@
+# Optional Kubernetes tooling — ./install.sh k8s
+brew "kubectl"
+brew "kubectx"
+brew "helm"
+brew "k9s"

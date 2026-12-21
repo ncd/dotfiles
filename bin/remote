@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# remote — reach your other machines (e.g. the home PC) over Tailscale + SSH.
+# Every machine becomes a normal SSH alias (`ssh home`), so VS Code Remote-SSH,
+# rsync, scp and git all work with it too. Guide: `dotfiles guide` (Remote).
+#
+# Only depends on: ssh, tailscale (+ optional fzf, rsync, jq). bash 3.2 compatible.
+set -uo pipefail
+
+CONF_DIR="$HOME/.ssh/config.d"
+CONF="$CONF_DIR/dotfiles-remote"
+KEY="${REMOTE_KEY:-$HOME/.ssh/id_ed25519}"
+
+die()  { printf 'remote: %s\n' "$*" >&2; exit 1; }
+note() { printf '%s\n' "$*" >&2; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+is_tty() { [ -t 0 ] && [ -t 2 ]; }
+os() { case "$(uname -s)" in Darwin) echo macos ;; Linux) echo linux ;; MINGW*|MSYS*|CYGWIN*) echo windows ;; *) echo other ;; esac; }
+confirm() { is_tty || return 1; printf '%s [y/N] ' "$1" >&2; local a; read -r a; case "$a" in [yY]*) return 0 ;; esac; return 1; }
+
+tailscale_bin() {
+  if has tailscale; then echo tailscale
+  elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then echo /Applications/Tailscale.app/Contents/MacOS/Tailscale
+  else return 1; fi
+}
+ts() { local t; t="$(tailscale_bin)" || die "chưa cài Tailscale. Chạy: dotfiles install remote"; "$t" "$@"; }
+
+# ---------------------------------------------------------------- ssh config
+ensure_include() {
+  (umask 077; mkdir -p "$CONF_DIR"); touch "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
+  grep -qE '^[[:space:]]*Include[[:space:]]+config\.d/\*' "$HOME/.ssh/config" && return 0
+  # Include must come before any Host block to apply globally -> prepend
+  local tmp; tmp="$(mktemp)"
+  { echo "Include config.d/*"; echo; cat "$HOME/.ssh/config"; } > "$tmp" && mv "$tmp" "$HOME/.ssh/config"
+  chmod 600 "$HOME/.ssh/config"
+}
+
+hosts() { [ -f "$CONF" ] && awk '/^Host /{print $2}' "$CONF"; }
+default_host() { hosts | head -1; }
+host_or_default() { local h="${1:-$(default_host)}"; [ -n "$h" ] || die "chưa có máy nào. Chạy: remote setup"; printf '%s' "$h"; }
+host_exists() { [ -n "$1" ] && grep -qx -- "$1" <<<"$(hosts)"; }
+
+write_host() { # write_host <alias> <hostname> <user>
+  local alias="$1" hostname="$2" user="$3" tmp
+  ensure_include
+  tmp="$(mktemp)"
+  # drop the existing block for this alias, then append the new one
+  [ -f "$CONF" ] && awk -v a="$alias" '
+    /^Host /{skip = ($2 == a)} !skip' "$CONF" > "$tmp"
+  {
+    cat "$tmp" 2>/dev/null
+    echo "Host $alias"
+    echo "  HostName $hostname"
+    echo "  User $user"
+    echo "  IdentityFile $KEY"
+    echo "  IdentitiesOnly yes"
+    echo "  ServerAliveInterval 30"
+    echo "  ServerAliveCountMax 4"
+    if [ "$(os)" != windows ]; then   # connection sharing: instant reconnects (not supported on Windows)
+      echo "  ControlMaster auto"
+      echo "  ControlPath ~/.ssh/cm-%C"
+      echo "  ControlPersist 10m"
+    fi
+    [ "$(os)" = macos ] && { echo "  AddKeysToAgent yes"; echo "  UseKeychain yes"; }
+    echo
+  } > "$CONF.new"
+  rm -f "$tmp"; mv "$CONF.new" "$CONF"; chmod 600 "$CONF"
+  note "✓ ssh alias '$alias' → $user@$hostname"
+}
+
+ensure_key() {
+  [ -f "$KEY" ] && return 0
+  note "Tạo SSH key mới: $KEY (nên đặt passphrase; macOS sẽ nhớ trong Keychain)"
+  ssh-keygen -t ed25519 -f "$KEY" -C "$(whoami)@$(hostname -s 2>/dev/null || hostname)"
+}
+
+copy_key() { # copy_key <alias>
+  note "Copy public key sang '$1' (nhập password tài khoản trên máy kia lần cuối)…"
+  if has ssh-copy-id; then ssh-copy-id -i "$KEY.pub" -o ControlMaster=no "$1"
+  else ssh -o ControlMaster=no "$1" 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' < "$KEY.pub"; fi
+}
+
+pick_peer() { # choose a tailscale machine -> prints its MagicDNS name
+  local json; json="$(ts status --json 2>/dev/null)" || die "Tailscale chưa đăng nhập (mở app Tailscale hoặc: sudo tailscale up)"
+  has jq || die "cần jq"
+  local list; list="$(jq -r '.Peer // {} | to_entries[] | .value | [(.DNSName | rtrimstr(".")), .OS, (if .Online then "online" else "offline" end)] | @tsv' <<<"$json")"
+  [ -n "$list" ] || die "không thấy máy nào khác trong tailnet. Cài Tailscale + đăng nhập cùng tài khoản trên máy ở nhà trước."
+  if has fzf && is_tty; then
+    fzf --height=40% --layout=reverse --prompt='máy ở nhà> ' --with-nth=1,2,3 <<<"$list" | cut -f1
+  else
+    note "Các máy trong tailnet:"; printf '%s\n' "$list" | sed 's/^/  /' >&2
+    printf 'Nhập tên máy: ' >&2; local h; read -r h; printf '%s' "$h"
+  fi
+}
+
+# ---------------------------------------------------------------- commands
+cmd_help() {
+  cat <<'EOF'
+remote — truy cập máy khác (vd: máy ở nhà) qua Tailscale + SSH
+
+LẦN ĐẦU
+  remote host                    (chạy TRÊN máy ở nhà) bật SSH, chống ngủ, chỉ cho login bằng key
+  remote setup [tên]             (chạy trên laptop) chọn máy → tạo key → copy key → test
+  remote add <tên> <host> [user] thêm máy thủ công
+
+HẰNG NGÀY                        (bỏ trống <tên> = máy đầu tiên, thường là "home")
+  remote [tên]                   mở shell (zsh + dotfiles y như máy này)
+  remote code [tên] [thư mục]    mở VS Code Remote-SSH vào máy đó
+  remote claude [tên] [thư mục]  chạy Claude Code trên máy đó (tiếp tục phiên cũ)
+  remote run [tên] -- <lệnh>     chạy 1 lệnh
+  remote push [tên] <local> [đích]   copy lên (rsync, chạy lại được, có resume)
+  remote pull [tên] <nguồn> [local]  copy về
+  remote screen [tên]            mở màn hình (macOS Screen Sharing / Windows RDP)
+  remote update [tên]            cập nhật dotfiles trên máy đó
+
+QUẢN LÝ
+  remote ls                      danh sách máy + online/offline
+  remote rm <tên>                xoá alias
+  remote doctor                  kiểm tra Tailscale, key, kết nối
+EOF
+}
+
+cmd_host() {
+  note "== Thiết lập máy này làm host (máy được truy cập) =="
+  local t; t="$(tailscale_bin)" || die "cài Tailscale trước: dotfiles install remote"
+  "$t" status >/dev/null 2>&1 || note "⚠️  Tailscale chưa đăng nhập: mở app Tailscale (hoặc: sudo tailscale up)"
+  case "$(os)" in
+    macos)
+      note "• Bật Remote Login (SSH)…"
+      grep -q On <<<"$(sudo systemsetup -getremotelogin 2>/dev/null)" || sudo systemsetup -setremotelogin on \
+        || note "  → nếu lỗi quyền: System Settings → General → Sharing → bật 'Remote Login'"
+      if confirm "• Không cho máy ngủ khi cắm sạc (cần để truy cập từ xa)?"; then sudo pmset -c sleep 0 disksleep 0 womp 1; fi
+      confirm "• Bật Screen Sharing (điều khiển màn hình từ xa)?" && \
+        note "  → System Settings → General → Sharing → bật 'Screen Sharing' (macOS không cho bật bằng lệnh an toàn)"
+      ;;
+    linux)
+      has sshd || [ -x /usr/sbin/sshd ] || {
+        if has apt-get; then sudo apt-get install -y openssh-server
+        elif has dnf; then sudo dnf install -y openssh-server
+        elif has pacman; then sudo pacman -S --needed --noconfirm openssh; fi; }
+      sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd
+      if confirm "• Tắt chế độ ngủ (suspend) của máy?"; then sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target; fi
+      ;;
+    windows) die "trên Windows chạy trong PowerShell (admin):  .\\install.ps1 -Modules remote-host" ;;
+    *) die "OS không hỗ trợ" ;;
+  esac
+  # key-only auth, only once a key is installed (otherwise you'd lock yourself out)
+  if [ -s "$HOME/.ssh/authorized_keys" ] && [ -d /etc/ssh/sshd_config.d ]; then
+    if confirm "• Chỉ cho đăng nhập SSH bằng key (tắt password)? (khuyên dùng)"; then
+      printf '%s\n' "# managed by dotfiles (remote host)" "PasswordAuthentication no" \
+        "KbdInteractiveAuthentication no" "PermitRootLogin no" | sudo tee /etc/ssh/sshd_config.d/10-dotfiles.conf >/dev/null
+      if [ "$(os)" = macos ]; then sudo launchctl kickstart -k system/com.openssh.sshd 2>/dev/null || true
+      else sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd; fi
+      note "  ✓ đã tắt đăng nhập bằng password"
+    fi
+  else
+    note "• Chưa có key nào trong ~/.ssh/authorized_keys → giữ đăng nhập bằng password để laptop copy key sang."
+    note "  Sau khi chạy 'remote setup' trên laptop, chạy lại 'remote host' ở đây để khoá password."
+  fi
+  local name; name="$("$t" status --json 2>/dev/null | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//')"
+  note ""; note "✓ Xong. Trên laptop chạy:  remote setup   (chọn máy ${name:-này}, user: $(whoami))"
+}
+
+cmd_setup() {
+  local alias="${1:-home}" host user
+  ts version >/dev/null
+  ensure_key
+  host="$(pick_peer)"; [ -n "$host" ] || die "huỷ"
+  printf 'User trên máy đó [%s]: ' "$(whoami)" >&2; read -r user; user="${user:-$(whoami)}"
+  write_host "$alias" "$host" "$user"
+  if ssh -o BatchMode=yes -o ConnectTimeout=8 -o ControlMaster=no "$alias" true 2>/dev/null; then
+    note "✓ Key đã hoạt động"
+  else
+    copy_key "$alias" || die "copy key thất bại — máy kia đã chạy 'remote host' chưa?"
+  fi
+  ssh -o ConnectTimeout=8 "$alias" 'echo "✓ kết nối OK: $(whoami)@$(hostname) — $(uname -sm)"' || die "không kết nối được"
+  if ! ssh "$alias" 'command -v dotfiles >/dev/null || test -x ~/.local/bin/dotfiles' 2>/dev/null; then
+    note "• Máy đó chưa cài dotfiles. Cài: remote run $alias -- bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/ncd/dotfiles/master/install.sh)\""
+  fi
+  note "Dùng:  remote $alias   ·   remote code $alias   ·   remote claude $alias"
+}
+
+cmd_ls() {
+  local h st json=""
+  json="$(ts status --json 2>/dev/null || true)"
+  [ -f "$CONF" ] || { note "chưa có máy nào (remote setup)"; return; }
+  while read -r h; do
+    local hn; hn="$(awk -v a="$h" '/^Host /{m=($2==a)} m && $1=="HostName"{print $2; exit}' "$CONF")"
+    st="?"
+    if [ -n "$json" ] && has jq; then
+      st="$(jq -r --arg n "$hn" '[.Peer // {} | .[] | select((.DNSName | rtrimstr(".")) == $n or .HostName == $n or (.TailscaleIPs // [] | index($n)))] | .[0] | if . == null then "?" elif .Online then "online" else "offline" end' <<<"$json")"
+    fi
+    printf '  %-12s %-40s %s\n' "$h" "$hn" "$st"
+  done < <(hosts)
+}
+
+cmd_doctor() {
+  local t; if t="$(tailscale_bin)"; then echo "  ✓ tailscale $("$t" version 2>/dev/null | head -1)"
+    "$t" status >/dev/null 2>&1 && echo "  ✓ đã vào tailnet" || echo "  ✗ chưa đăng nhập Tailscale"
+  else echo "  ✗ chưa cài Tailscale (dotfiles install remote)"; fi
+  [ -f "$KEY" ] && echo "  ✓ key $KEY" || echo "  ✗ chưa có key (remote setup)"
+  grep -q 'Include config.d' "$HOME/.ssh/config" 2>/dev/null && echo "  ✓ ~/.ssh/config có Include" || echo "  ✗ thiếu Include trong ~/.ssh/config"
+  local h; for h in $(hosts); do
+    if ssh -o BatchMode=yes -o ConnectTimeout=6 "$h" true 2>/dev/null; then echo "  ✓ ssh $h"; else echo "  ✗ ssh $h (máy tắt/ngủ? Tailscale trên máy đó?)"; fi
+  done
+}
+
+# remote <cmd> [host] args… : the host is optional when it isn't a known alias
+take_host() { if [ $# -gt 0 ] && host_exists "$1"; then printf '%s' "$1"; else host_or_default ""; fi; }
+
+main() {
+  local cmd="${1:-}"; [ $# -gt 0 ] && shift
+  case "$cmd" in
+    help|-h|--help) cmd_help ;;
+    host)    cmd_host ;;
+    setup)   cmd_setup "$@" ;;
+    add)     [ $# -ge 2 ] || die "cách dùng: remote add <tên> <host> [user]"; ensure_key; write_host "$1" "$2" "${3:-$(whoami)}" ;;
+    rm)      [ -n "${1:-}" ] && host_exists "$1" || die "không có máy '${1:-}'"
+             awk -v a="$1" '/^Host /{skip=($2==a)} !skip' "$CONF" > "$CONF.new" && mv "$CONF.new" "$CONF"; note "✓ đã xoá $1" ;;
+    ls|list) cmd_ls ;;
+    doctor)  cmd_doctor ;;
+    code)    local h; h="$(take_host "$@")"; host_exists "${1:-}" && shift
+             has code || die "không thấy lệnh 'code'"
+             if [ -n "${1:-}" ]; then code --remote "ssh-remote+$h" "$1"; else code --remote "ssh-remote+$h"; fi ;;
+    claude)  local h; h="$(take_host "$@")"; host_exists "${1:-}" && shift
+             # login shell so PATH/mise/claude from dotfiles are loaded; --continue resumes the last session there
+             local dir="~"; [ -n "${1:-}" ] && dir="$(printf '%q' "$1")"
+             ssh -t "$h" "zsh -lic 'cd $dir && (claude --continue || claude)'" ;;
+    run)     local h; h="$(take_host "$@")"; host_exists "${1:-}" && shift
+             [ "${1:-}" = -- ] && shift; [ $# -gt 0 ] || die "cách dùng: remote run [tên] -- <lệnh>"
+             ssh -t "$h" "$@" ;;
+    push)    local h; h="$(take_host "$@")"; host_exists "${1:-}" && shift
+             [ $# -ge 1 ] || die "cách dùng: remote push [tên] <local> [đích]"
+             if has rsync; then rsync -avh --partial --progress "$1" "$h:${2:-~/}"; else scp -r "$1" "$h:${2:-~/}"; fi ;;
+    pull)    local h; h="$(take_host "$@")"; host_exists "${1:-}" && shift
+             [ $# -ge 1 ] || die "cách dùng: remote pull [tên] <nguồn> [local]"
+             if has rsync; then rsync -avh --partial --progress "$h:$1" "${2:-.}"; else scp -r "$h:$1" "${2:-.}"; fi ;;
+    screen)  local h hn; h="$(take_host "$@")"
+             hn="$(awk -v a="$h" '/^Host /{m=($2==a)} m && $1=="HostName"{print $2; exit}' "$CONF")"
+             case "$(os)" in
+               macos)   open "vnc://$hn" ;;
+               windows) mstsc.exe "/v:$hn" ;;
+               *)       note "mở bằng VNC/RDP client tới: $hn" ;;
+             esac ;;
+    update)  local h; h="$(take_host "$@")"; ssh -t "$h" "zsh -lic 'dotfiles update'" ;;
+    "")      ssh "$(host_or_default "")" ;;
+    *)       host_exists "$cmd" || die "không có lệnh/máy '$cmd' — xem: remote help"
+             ssh "$cmd" "$@" ;;
+  esac
+}
+
+main "$@"

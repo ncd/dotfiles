@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# orca-profile — run several Orca instances side by side, each with its own data
+# dir (settings, projects, agent commands, usage). Typical: personal + work.
+#
+#   orca-profile                 list instances
+#   orca-profile <name>          start (or focus) the instance   (= orca-profile open <name>)
+#   orca-profile <name> <orca command…>
+#                                run Orca's own CLI against that instance, starting it first if
+#                                needed, e.g.  orca-profile acme open --new-window my-repo
+#                                              orca-profile acme status
+#   orca-profile app <name>      macOS: create "~/Applications/Orca <Name>.app" (Dock/Spotlight)
+#   orca-profile path <name>     print its data dir
+#   orca-profile rm <name>       delete its data dir (asks first)
+#
+# "personal" (or "default") = the normal Orca data dir.
+# This uses Electron's standard --user-data-dir switch; it is not an official
+# Orca feature, so re-check after big Orca updates (`orca-profile open work`).
+set -uo pipefail
+
+die()  { printf 'orca-profile: %s\n' "$*" >&2; exit 1; }
+note() { printf '%s\n' "$*" >&2; }
+
+case "$(uname -s)" in
+  Darwin) OS=macos; BASE="$HOME/Library/Application Support" ;;
+  Linux)  OS=linux; BASE="${XDG_CONFIG_HOME:-$HOME/.config}" ;;
+  MINGW*|MSYS*|CYGWIN*) OS=windows; BASE="${APPDATA:-$HOME/AppData/Roaming}" ;;
+  *) die "unsupported OS" ;;
+esac
+
+valid() { [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]] || die "invalid name '$1' (letters, digits, - and _)"; }
+data_dir() { case "$1" in personal|default) echo "$BASE/orca" ;; *) echo "$BASE/orca-$1" ;; esac; }
+# Claude config dir for an Orca profile: company registry (dotfiles onboard) or personal.conf
+claude_dir_for() {
+  local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles" p=""
+  case "$1" in
+    personal|default) p="$(sed -n 's/^claude_profile=//p' "$cfg/personal.conf" 2>/dev/null)"; p="${p:-default}" ;;
+    *) [ -f "$cfg/companies.tsv" ] && p="$(awk -F'\t' -v n="$1" '$1 == n {print $3}' "$cfg/companies.tsv")" ;;
+  esac
+  case "$p" in
+    "")      return 1 ;;                  # not an onboarded company: plain instance
+    default) echo "$HOME/.claude" ;;
+    *)       echo "$HOME/.claude-$p" ;;
+  esac
+}
+
+title() { printf '%s' "$1" | awk '{print toupper(substr($0,1,1)) substr($0,2)}'; }
+
+app_binary() {
+  case "$OS" in
+    macos)   [ -d /Applications/Orca.app ] && { echo /Applications/Orca.app; return; } ;;
+    linux)   local c
+             for c in /opt/Orca/orca "$HOME/.local/share/orca/Orca.AppImage" "$HOME/Applications/Orca.AppImage"; do
+               [ -x "$c" ] && { echo "$c"; return; }
+             done ;;
+    windows) local c="${LOCALAPPDATA:-$HOME/AppData/Local}/Programs/Orca/Orca.exe"
+             [ -x "$c" ] && { echo "$c"; return; } ;;
+  esac
+  die "Orca not found — install it: dotfiles install orca"
+}
+
+cmd_open() {
+  local name="${1:?usage: orca-profile open <name>}" dir app
+  valid "$name"; dir="$(data_dir "$name")"; app="$(app_binary)"
+  mkdir -p "$dir"
+  local cdir=""; [ "$dir" != "$BASE/orca" ] && cdir="$(claude_dir_for "$name")" || true
+  if [ "$OS" = macos ]; then
+    if [ "$dir" = "$BASE/orca" ]; then open -a "$app"
+    elif [ -n "$cdir" ]; then open -n -a "$app" --env "CLAUDE_CONFIG_DIR=$cdir" --args --user-data-dir="$dir"
+    else open -n -a "$app" --args --user-data-dir="$dir"; fi    # -n: new process; same dir = focuses the running one
+  else
+    if [ "$dir" = "$BASE/orca" ]; then nohup "$app" >/dev/null 2>&1 &
+    elif [ -n "$cdir" ]; then CLAUDE_CONFIG_DIR="$cdir" nohup "$app" --user-data-dir="$dir" >/dev/null 2>&1 &
+    else nohup "$app" --user-data-dir="$dir" >/dev/null 2>&1 & fi
+    disown 2>/dev/null || true
+  fi
+  if [ ! -f "$dir/.orca-profile-tip" ] && [ "$dir" != "$BASE/orca" ]; then
+    : > "$dir/.orca-profile-tip"
+    note "First start of '$name'${cdir:+: Claude uses $cdir}. Pick a different theme so the windows are easy to tell apart."
+    note "If agents still use the wrong account: Settings → Agents → Claude command = $HOME/.local/bin/claude-$name"
+  fi
+}
+
+orca_cli() {
+  local c
+  for c in /Applications/Orca.app/Contents/Resources/bin/orca /opt/Orca/resources/bin/orca \
+           "${LOCALAPPDATA:-$HOME/AppData/Local}/Programs/Orca/resources/bin/orca"; do
+    [ -x "$c" ] && { echo "$c"; return; }
+  done
+  command -v orca 2>/dev/null || die "Orca CLI not found"
+}
+
+# Run Orca's CLI against one instance. ORCA_USER_DATA_PATH selects the instance;
+# ORCA_CLI_COMMAND is dropped so a terminal inside another Orca doesn't hand off to its own.
+cmd_cli() {
+  local name="$1"; shift
+  local dir cli; dir="$(data_dir "$name")"; cli="$(orca_cli)"
+  run_cli() { env -u ORCA_CLI_COMMAND -u ORCA_CLI_HANDOFF ORCA_USER_DATA_PATH="$dir" "$cli" "$@"; }
+  ready() { grep -q 'runtimeReachable: true' <<<"$(run_cli status 2>/dev/null)"; }
+  if [ "${1:-}" != status ] && ! ready; then
+    note "starting Orca '$name'…"
+    cmd_open "$name"
+    local tries=60
+    while [ $tries -gt 0 ] && ! ready; do sleep 1; tries=$((tries - 1)); done
+    [ $tries -gt 0 ] || die "Orca '$name' did not become ready in 60s"
+  fi
+  run_cli "$@"
+}
+
+cmd_list() {
+  local d n
+  printf '  %-12s %s  (Orca app as usual)\n' personal "$(data_dir personal)"
+  for d in "$BASE"/orca-*; do
+    [ -d "$d" ] || continue
+    n="${d##*/orca-}"
+    case "$n" in *[!A-Za-z0-9_-]*) continue ;; esac   # skip orca-updater etc. with odd names
+    [ -f "$d/.orca-profile-tip" ] || [ -f "$d/orca-profile-index.json" ] || continue
+    printf '  %-12s %s\n' "$n" "$d"
+  done
+}
+
+cmd_app() { # macOS launcher app so the instance lives in Dock / Spotlight
+  [ "$OS" = macos ] || die "'app' is macOS only (Windows: pin a shortcut to: Orca.exe --user-data-dir=\"$(data_dir "${1:-work}")\")"
+  local name="${1:?usage: orca-profile app <name>}"; valid "$name"
+  local target self icon
+  target="$HOME/Applications/Orca $(title "$name").app"
+  self="$HOME/.local/bin/orca-profile"; [ -x "$self" ] || self="$(cd "$(dirname "$0")" && pwd)/orca-profile"
+  mkdir -p "$HOME/Applications"; rm -rf "$target"
+  osacompile -o "$target" -e "do shell script quoted form of \"$self\" & \" open $name\"" || die "osacompile failed"
+  icon="$(defaults read /Applications/Orca.app/Contents/Info.plist CFBundleIconFile 2>/dev/null)"
+  if [ -n "$icon" ]; then
+    icon="${icon%.icns}.icns"
+    [ -f "/Applications/Orca.app/Contents/Resources/$icon" ] && cp "/Applications/Orca.app/Contents/Resources/$icon" "$target/Contents/Resources/applet.icns"
+  fi
+  touch "$target"
+  note "✓ $target  (Spotlight: \"Orca $(title "$name")\")"
+}
+
+cmd_rm() {
+  local name="${1:?usage: orca-profile rm <name>}"; valid "$name"
+  case "$name" in personal|default) die "refusing to delete the main Orca data dir" ;; esac
+  local dir; dir="$(data_dir "$name")"; [ -d "$dir" ] || die "no instance '$name'"
+  [ -t 0 ] || die "run in a terminal"
+  printf 'Quit "Orca %s" first. Delete %s ? Type the name to confirm: ' "$(title "$name")" "$dir" >&2
+  local a; read -r a; [ "$a" = "$name" ] || die "cancelled"
+  rm -rf "$dir" "$HOME/Applications/Orca $(title "$name").app"
+  note "✓ removed '$name'"
+}
+
+case "${1:-}" in
+  ""|ls|list) cmd_list ;;
+  open)  shift; cmd_open "$@" ;;
+  app)   shift; cmd_app "$@" ;;
+  path)  shift; valid "${1:?name}"; data_dir "$1" ;;
+  claude-dir) shift; valid "${1:?name}"; claude_dir_for "$1" || echo "(none: plain Orca)" ;;
+  rm)    shift; cmd_rm "$@" ;;
+  -h|--help|help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)     valid "$1"
+         if [ $# -gt 1 ]; then name="$1"; shift; cmd_cli "$name" "$@"   # orca-profile acme <orca command…>
+         else cmd_open "$1"; fi ;;                                       # orca-profile acme
+esac

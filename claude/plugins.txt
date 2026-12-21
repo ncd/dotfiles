@@ -1,0 +1,13 @@
+# Plugins installed by `./install.sh claude` (marketplace: anthropics/claude-plugins-official)
+# Browse more with /plugin inside Claude Code.
+commit-commands           # /commit, /commit-push-pr
+pr-review-toolkit         # specialised PR review agents
+feature-dev               # explore -> plan -> implement workflow
+security-guidance         # warns on insecure patterns while editing
+claude-md-management      # audit / improve CLAUDE.md, capture learnings
+context7                  # up-to-date library docs (MCP)
+typescript-lsp            # needs: typescript-language-server (installed below)
+pyright-lsp               # needs: pyright (installed below)
+# playwright              # browser automation MCP
+# frontend-design
+# jdtls-lsp               # Java

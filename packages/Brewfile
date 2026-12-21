@@ -1,0 +1,25 @@
+# macOS packages — `brew bundle --file=packages/Brewfile`
+# Core CLI
+brew "git"
+brew "gh"
+brew "zsh"
+brew "vim"
+brew "curl"
+brew "wget"
+brew "gnupg"
+brew "tree"
+# Modern replacements
+brew "fzf"        # fuzzy finder
+brew "ripgrep"    # rg  (replaces ag)
+brew "fd"         # find
+brew "bat"        # cat
+brew "eza"        # ls  (exa is deprecated)
+brew "zoxide"     # z / fz
+brew "git-delta"  # git diff pager
+brew "jq"
+brew "yq"
+# Shell & runtimes
+brew "starship"   # prompt for zsh/bash/pwsh
+brew "mise"       # node/python/java version manager (replaces nvm)
+# Fonts (icons for starship / eza)
+cask "font-jetbrains-mono-nerd-font"

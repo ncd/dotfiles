@@ -1,0 +1,22 @@
+# Arch
+base-devel
+curl
+wget
+git
+zsh
+vim
+unzip
+gnupg
+tree
+fzf
+ripgrep
+fd
+bat
+eza
+jq
+go-yq
+zoxide
+git-delta
+starship
+github-cli
+mise
