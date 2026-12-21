@@ -26,7 +26,8 @@
 | Config dùng chung (zsh, git, VS Code, Claude…) | repo này (`~/.dotfiles` hoặc nơi bạn clone) | `git push` / `dotfiles update` |
 | Mật khẩu, token, secret của dự án | Bitwarden | tự đồng bộ qua cloud (`bwx sync`) |
 | Secret công ty | Bitwarden **tài khoản riêng** (profile `work`) | tự đồng bộ, xoá được độc lập |
-| Config chỉ của 1 máy | `~/.zshrc.local`, `~/.gitconfig`, `~/.config/mise/config.toml`, `~/.config/bwx/profiles.conf` | không đồng bộ (cố ý) |
+| Config chỉ của 1 máy | `~/.zshrc.local` (có thể `source` thêm file riêng, vd `~/.zshrc.work`), `~/.gitconfig`, `~/.config/mise/config.toml`, `~/.config/bwx/profiles.conf` | không đồng bộ (cố ý) |
+| Lựa chọn của máy: profile, công ty, theme | `~/.config/dotfiles/` (`personal.conf`, `companies.tsv`, `theme/`) | không đồng bộ: chạy lại `dotfiles onboard` / `dotfiles theme` trên máy mới |
 | Code dự án | repo của từng dự án | git |
 
 **Quy tắc vàng:** trong repo dotfiles và repo dự án **không bao giờ có secret**. Secret chỉ ở Bitwarden; file thật (`.env`, `config.yaml`) được *sinh ra* từ Bitwarden và nằm trong `.gitignore`.
@@ -35,10 +36,11 @@ Cấu trúc repo:
 
 ```
 install.sh / install.ps1   cài đặt (macOS·Linux·WSL / Windows)
-bin/                       lệnh tự viết: dotfiles, bwx, remote
+bin/                       lệnh tự viết: dotfiles (+ dotfiles-company, dotfiles-theme), bwx, remote, orca-profile
 scripts/<module>.sh        mỗi module 1 file
 home/                      file được symlink vào $HOME
 claude/  vscode/  windows/ cấu hình theo công cụ
+themes/                    theme màu (prompt, fzf, bat, iTerm): `dotfiles theme`
 packages/                  danh sách gói (Brewfile, apt, dnf, pacman, winget)
 docs/                      GUIDE.md (file này), CHEATSHEET.md
 tests/                     test tự động (chạy trên CI mỗi lần push)
@@ -73,6 +75,8 @@ Muốn xem trước mà không thay đổi gì: `./install.sh --dry-run`.
 | 7. Orca | mở app → đăng nhập |
 | 8. Tailscale | mở app → đăng nhập (để dùng `remote`) |
 | 9. Secret cho dự án | trong mỗi repo: `bwx inject` |
+| 10. iTerm (macOS) | Settings → Profiles → chọn **dotfiles** → Other Actions → **Set as Default** (font Nerd Font + màu theme) |
+| 11. Theme (tuỳ chọn) | `dotfiles theme` để xem, `dotfiles theme <tên>` để đổi |
 
 ### Module
 `./install.sh --list` để xem. Mặc định: `packages shell git runtimes secrets remote vscode claude orca k8s`.
@@ -122,6 +126,17 @@ Nếu công ty không cho dùng cloud cá nhân: `bwx -p acme backup` trên máy
 
 > **Máy đang dùng layout cũ** (Claude công ty ở `~/.claude`, cá nhân ở `~/.claude-personal`): khi cài, personal tự nhận `~/.claude-personal`. Onboard công ty với `--claude existing:default` (hoặc chọn "3) existing") để công ty dùng `~/.claude` như hiện tại. Khi offboard, `~/.claude` không bao giờ bị xoá.
 
+### Chuyển một máy đang dùng setup cũ
+Máy đã có `~/.zshrc` tự viết, oh-my-zsh/zplug, p10k… thì làm theo thứ tự này (an toàn, có đường lui):
+1. **Backup**: copy `~/.zshrc`, `~/.zshrc.local`, `~/.gitconfig`, settings VS Code/Claude ra một thư mục riêng (`chmod 700`, có secret).
+2. **Tách phần riêng của máy**: hàm/biến chỉ dùng ở máy này (hàm cho công việc, `JAVA_HOME`, script của vendor…) chuyển vào `~/.zshrc.local`. Nhiều thì để file riêng (vd `~/.zshrc.work`) rồi `source` nó từ `~/.zshrc.local`. Script vendor in banner thì thêm `>/dev/null`.
+3. **Cài**: `./install.sh` (file cũ bị thay thế được chuyển vào `~/.dotfiles-backup/<giờ>/`).
+4. **Công ty**: `dotfiles onboard <cty> --dir <thư mục code cty>`; Claude công ty đang ở `~/.claude` thì thêm `--claude existing:default`. Có thêm thư mục code công ty khác: thêm `includeIf` trỏ tới `~/.config/git/company-<cty>.gitconfig`.
+5. **Dọn đồ cũ** (zplug, `~/zsh-plugin`, p10k, tmux…): *chuyển* vào backup thay vì xoá, dùng vài ngày thấy ổn mới xoá hẳn.
+6. Mở tab mới, `dotfiles doctor`, kiểm tra `git config user.email` ở một repo cá nhân và một repo công ty.
+
+Tab terminal đang mở lúc chuyển có thể báo lỗi plugin (file đã bị dời): chỉ cần `exec zsh` hoặc mở tab mới. Nên chạy việc chuyển từ iTerm/Terminal, không phải từ terminal trong Orca.
+
 > ⚠️ Kiểm tra chính sách công ty trước khi để secret công ty trên dịch vụ do bạn tự đăng ký. Nếu công ty có Bitwarden riêng: `bwx -p acme login --server <URL>`. Nếu công ty bắt dùng công cụ khác thì dùng công cụ đó.
 
 ---
@@ -138,6 +153,8 @@ Mấy thói quen đáng tập:
 - **Port bị chiếm**: `port 3000`, `killport 3000`.
 - **Giải nén**: `extract file.tar.gz` (mọi định dạng).
 - **Version node/python theo dự án**: `mise use node@22` (tạo `mise.toml` trong repo, cả team dùng chung được).
+- **Claude / Orca theo thư mục**: trong thư mục công ty, `claude` và `orca` tự dùng tài khoản/instance công ty; chỗ khác là personal (mục 7).
+- **Đổi màu**: `dotfiles theme <tên>` (mục 9).
 
 ---
 
@@ -428,4 +445,10 @@ Có sẵn: `catppuccin-mocha` (mặc định), `catppuccin-latte` (nền sáng),
 | `remote`: hỏi password dù đã setup | `remote setup` lại để copy key |
 | Claude không theo settings mới | `dotfiles install claude`, mở phiên Claude mới |
 | VS Code mất settings | settings là symlink. Kiểm tra repo còn ở đúng chỗ (`dotfiles cd`) |
+| Commit bằng sai email | `dotfiles companies` xem thư mục công ty; `git config user.email` trong repo. Repo nằm ngoài thư mục công ty thì dùng email cá nhân (đúng thiết kế) |
+| iTerm: "Dynamic Profiles Error … no such file" | bấm OK; chạy `dotfiles theme apply`. Profile nằm ở `~/Library/Application Support/iTerm2/DynamicProfiles/dotfiles.json` |
+| Đổi theme mà màu không đổi | mở tab mới (`exec zsh`); `echo $STARSHIP_CONFIG` phải trỏ vào `~/.config/dotfiles/theme/`. Nền/`ls` không đổi: iTerm chưa dùng profile **dotfiles** |
+| Icon trong prompt hiện ô vuông | terminal chưa dùng Nerd Font: chọn profile **dotfiles** (iTerm) hoặc font "JetBrainsMono Nerd Font" trong terminal đang dùng |
+| Mở shell thấy banner/thông báo lạ | script trong `~/.zshrc.local` in ra; thêm `>/dev/null` sau dòng `source` đó |
+| `orca` mở sai instance | `orca` theo thư mục hiện tại; chỉ rõ bằng `orca-profile <cty>` hoặc `orca-profile personal` |
 | Muốn gỡ một phần | xoá symlink tương ứng trong `$HOME`, khôi phục bản từ `~/.dotfiles-backup/` |

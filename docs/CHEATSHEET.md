@@ -10,7 +10,8 @@
 | `dotfiles upgrade` | nâng cấp mọi tool: brew/apt, mise, claude, VS Code ext |
 | `dotfiles onboard <cty>` / `offboard` | thêm / gỡ công ty (xem `dotfiles help công ty`) |
 | `dotfiles install <module>` | cài lại 1 phần: `shell git runtimes secrets remote vscode claude orca k8s vim` |
-| `dotfiles theme` / `dotfiles theme <tên>` | xem / đổi theme màu (prompt, fzf, bat, iTerm) |
+| `dotfiles theme` / `dotfiles theme <tên>` | xem / đổi theme màu (prompt, fzf, bat, iTerm): catppuccin-mocha, catppuccin-latte, tokyo-night, nord, gruvbox-dark, rose-pine |
+| `dotfiles theme apply` | tạo lại file theme (sau khi sửa `starship.toml` hoặc file trong `themes/`) |
 | `dotfiles edit` / `dotfiles cd` | mở repo trong editor / nhảy vào repo |
 | `src` | nạp lại shell sau khi sửa config |
 

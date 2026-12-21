@@ -3,6 +3,9 @@
 One command to set up a new dev machine on **macOS, Linux (Debian/Ubuntu, Fedora, Arch), WSL and Windows**:
 zsh + starship, modern CLI tools, git, mise runtimes, VS Code, Claude Code and Orca.
 
+Day to day: `dotfiles help` (cheat sheet) · `dotfiles doctor` · `dotfiles update` ·
+`dotfiles onboard <company>` (work profile) · `dotfiles theme <name>` (colors). Handbook: [docs/GUIDE.md](docs/GUIDE.md) (Vietnamese).
+
 ## Quick start
 
 macOS / Linux / WSL:
