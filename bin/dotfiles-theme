@@ -56,8 +56,8 @@ gen_iterm() { # iTerm2 Dynamic Profile "dotfiles" — iTerm reloads it on change
   col() { # hex -> iTerm color dict (one awk call, no bash arithmetic on "#")
     printf '%d %d %d\n' "0x${1:0:2}" "0x${1:2:2}" "0x${1:4:2}" | awk '{printf "{\"Red Component\": %.4f, \"Green Component\": %.4f, \"Blue Component\": %.4f, \"Alpha Component\": 1, \"Color Space\": \"sRGB\"}", $1/255, $2/255, $3/255}'
   }
-  local f="$ITERM_DIR/dotfiles.json" i=0 a
-  rm -f "$f.tmp"
+  # build outside the watched folder, then one atomic rename: iTerm never sees a missing/partial file
+  local f="$ITERM_DIR/dotfiles.json" tmp="$OUT/iterm.json.tmp" i=0 a
   { echo '{"Profiles": [{'
     echo '  "Name": "dotfiles", "Guid": "dotfiles-profile",'
     echo '  "Normal Font": "JetBrainsMonoNF-Regular 13", "ASCII Ligatures": true, "Unlimited Scrollback": true, "Option Key Sends": 2,'
@@ -71,8 +71,8 @@ gen_iterm() { # iTerm2 Dynamic Profile "dotfiles" — iTerm reloads it on change
     printf '  "Link Color": %s,\n' "$(col "$dir")"
     for a in $ansi; do printf '  "Ansi %d Color": %s%s\n' "$i" "$(col "$a")" "$(if [ $i -lt 15 ]; then echo ,; fi)"; i=$((i + 1)); done
     echo '}]}'
-  } > "$f.tmp"
-  rm -f "$f"; mv "$f.tmp" "$f"   # replaces an older symlink too
+  } > "$tmp"
+  mv -f "$tmp" "$f"   # rename(2) also replaces an older symlink, not its target
 }
 
 apply() {
