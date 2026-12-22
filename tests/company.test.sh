@@ -4,7 +4,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" GIT_CONFIG_GLOBAL="$T/home/.gitconfig" DOTFILES="$ROOT"
-unset CLAUDE_CONFIG_DIR
+unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
 mkdir -p "$HOME/.local/bin" "$HOME/.claude"; git config --global user.name "Me Personal"; git config --global user.email me@personal.dev
 C="$ROOT/bin/dotfiles-company"; pass=0; fail=0
 check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); printf '  ✓ %s\n' "$1"
@@ -95,6 +95,17 @@ check "single includeIf"     1 "$(git config --global --get-regexp '^includeif\.
 check "single registry row"  1 "$(wc -l < "$XDG_CONFIG_HOME/dotfiles/companies.tsv" | tr -d ' ')"
 check "single bwx rule"      1 "$(wc -l < "$XDG_CONFIG_HOME/bwx/profiles.conf" | tr -d ' ')"
 check "single VS Code profile" 1 "$(jq '.userDataProfiles | length' "$STORE")"
+
+echo "personal Orca gets its Claude dir when it isn't ~/.claude"
+mkdir -p "$T/fopen"; printf '#!/bin/sh\necho "$*" >> "$T/open.log"\n' | sed "s|\$T|$T|" > "$T/fopen/open"; chmod +x "$T/fopen/open"
+if [ "$(uname -s)" = Darwin ] && [ -d /Applications/Orca.app ]; then
+  PATH="$T/fopen:$PATH" "$ROOT/bin/orca-profile" open personal 2>/dev/null
+  check "personal = ~/.claude -> no env"  "-a /Applications/Orca.app" "$(tail -1 "$T/open.log")"
+  echo "claude_profile=personal" > "$XDG_CONFIG_HOME/dotfiles/personal.conf"
+  PATH="$T/fopen:$PATH" "$ROOT/bin/orca-profile" open personal 2>/dev/null
+  check "personal = ~/.claude-personal -> env" "-a /Applications/Orca.app --env CLAUDE_CONFIG_DIR=$HOME/.claude-personal" "$(tail -1 "$T/open.log")"
+  echo "claude_profile=default" > "$XDG_CONFIG_HOME/dotfiles/personal.conf"
+fi
 
 echo "second company reusing existing profile"
 "$C" onboard oldco --yes --dir "$HOME/Work/oldco" --claude existing:default --no-bitwarden --no-orca --no-settings </dev/null 2>/dev/null

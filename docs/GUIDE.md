@@ -489,5 +489,6 @@ Có sẵn: `catppuccin-mocha` (mặc định), `catppuccin-latte` (nền sáng),
 | Terminal lag, prompt chậm, starship báo "Scanning current directory timed out" | thường do **máy quá tải**, không phải config: xem `uptime` (load average ≫ số core) và Activity Monitor/`top` theo % CPU. Đo shell: `time zsh -i -c exit` (bình thường < 0.5s); đo prompt: `starship timings` |
 | VS Code repo công ty thiếu extension công ty | cửa sổ đang ở profile Default: mở lại bằng `code .` trong thư mục đó, hoặc bánh răng góc dưới trái → Profiles → chọn `<cty>`. Chưa có profile: đóng VS Code, `code-profile ensure <cty> <thư-mục>` |
 | `Code Helper (Plugin)` tốn RAM | đó là extension host: xem mục 8 (Process Explorer) để tìm extension nặng |
+| Orca cá nhân nhưng agent dùng tài khoản Claude công ty | Orca được mở từ Dock/Spotlight (không có `CLAUDE_CONFIG_DIR`) nên Claude dùng `~/.claude`, mà `~/.claude` đang là profile công ty (`existing:default`). Thoát Orca, mở lại bằng `orca` / `orca-profile personal`; cho Dock: `orca-profile app personal` rồi pin **Orca Personal**. Chắc ăn nhất: Orca Settings → Agents → Claude command = `~/.local/bin/claude-personal` |
 | `orca` mở sai instance | `orca` theo thư mục hiện tại; chỉ rõ bằng `orca-profile <cty>` hoặc `orca-profile personal` |
 | Muốn gỡ một phần | xoá symlink tương ứng trong `$HOME`, khôi phục bản từ `~/.dotfiles-backup/` |
