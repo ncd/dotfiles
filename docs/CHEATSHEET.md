@@ -27,6 +27,7 @@
 |---|---|
 | `z <từ>` | nhảy tới thư mục hay dùng (vd: `z dotf`) |
 | `zi` | chọn thư mục bằng fzf |
+| `→` / `Ctrl-E` | nhận gợi ý chữ xám (từ history); `Ctrl-→` nhận từng từ |
 | `Ctrl-R` | tìm lệnh cũ (fzf) |
 | `Ctrl-T` / `Alt-C` | chèn đường dẫn file / cd vào thư mục (fzf) |
 | `Tab` | gợi ý có preview (fzf-tab), `,` `.` đổi nhóm |
@@ -121,6 +122,7 @@
 ## k8s
 | Lệnh | Làm gì |
 |---|---|
+| `source "$ZCONF/extras/k8s.zsh"` | bật helper + completion kubectl (thêm 1 lần vào `~/.zshrc.local`) |
 | `k` | kubectl |
 | `kctx` / `kns` | đổi cluster / namespace |
 | `k9s` | giao diện terminal cho cluster |

@@ -156,6 +156,25 @@ Mấy thói quen đáng tập:
 - **Claude / Orca theo thư mục**: trong thư mục công ty, `claude` và `orca` tự dùng tài khoản/instance công ty; chỗ khác là personal (mục 7).
 - **Đổi màu**: `dotfiles theme <tên>` (mục 9).
 
+### Gợi ý lệnh (git, kubectl, …)
+
+Shell gợi ý theo 4 cách, không cần cài gì thêm:
+
+| Cách | Dùng khi | Ví dụ |
+|---|---|---|
+| **Chữ xám** (zsh-autosuggestions): gợi ý từ history, không có thì từ completion | gõ lệnh hay lặp lại | gõ `git push` → hiện xám `git push -u origin feat/x`; `→` hoặc `Ctrl-E` nhận hết, `Ctrl-→` nhận từng từ |
+| **`↑` / `↓`**: chỉ lướt các lệnh cũ bắt đầu bằng phần đã gõ | nhớ đầu lệnh | gõ `kubectl logs` rồi `↑` |
+| **`Ctrl-R`** (fzf): tìm mờ trong toàn bộ history (100k lệnh, dùng chung giữa các tab) | nhớ một đoạn ở giữa | `Ctrl-R` → gõ `port-forward` |
+| **`Tab`** (fzf-tab): menu completion có lọc mờ — subcommand, flag, branch, file | không nhớ cú pháp | `git checkout <Tab>` → chọn branch; `,` `.` đổi nhóm |
+
+Gõ lệnh bắt đầu bằng **dấu cách** thì lệnh đó không được lưu vào history (dùng khi lệnh có token/mật khẩu).
+
+**kubectl / helm**: completion của kubectl (tên pod, namespace, resource) nằm trong helper k8s, phải bật một lần trong `~/.zshrc.local`:
+```sh
+source "$ZCONF/extras/k8s.zsh"   # alias k, kctx, kns, completion kubectl, port-forward
+```
+Sau đó `k get po <Tab>` gợi ý pod của namespace hiện tại.
+
 ---
 
 ## 5. Secret & mật khẩu (Bitwarden)
@@ -457,5 +476,8 @@ Có sẵn: `catppuccin-mocha` (mặc định), `catppuccin-latte` (nền sáng),
 | Đổi theme mà màu không đổi | mở tab mới (`exec zsh`); `echo $STARSHIP_CONFIG` phải trỏ vào `~/.config/dotfiles/theme/`. Nền/`ls` không đổi: iTerm chưa dùng profile **dotfiles** |
 | Icon trong prompt hiện ô vuông | terminal chưa dùng Nerd Font: chọn profile **dotfiles** (iTerm) hoặc font "JetBrainsMono Nerd Font" trong terminal đang dùng |
 | Mở shell thấy banner/thông báo lạ | script trong `~/.zshrc.local` in ra; thêm `>/dev/null` sau dòng `source` đó |
+| `z <tên>`: "zoxide: no match found" | zoxide chỉ biết thư mục **đã từng `cd` vào**. `cd` vào một lần, hoặc `zoxide add ~/Workspace/sap`. Xoá đường dẫn cũ: `zoxide remove <path>` |
+| `Tab` với `kubectl` không gợi ý gì | chưa bật helper k8s: thêm `source "$ZCONF/extras/k8s.zsh"` vào `~/.zshrc.local`, mở tab mới |
+| Terminal lag, prompt chậm, starship báo "Scanning current directory timed out" | thường do **máy quá tải**, không phải config: xem `uptime` (load average ≫ số core) và Activity Monitor/`top` theo % CPU. Đo shell: `time zsh -i -c exit` (bình thường < 0.5s); đo prompt: `starship timings` |
 | `orca` mở sai instance | `orca` theo thư mục hiện tại; chỉ rõ bằng `orca-profile <cty>` hoặc `orca-profile personal` |
 | Muốn gỡ một phần | xoá symlink tương ứng trong `$HOME`, khôi phục bản từ `~/.dotfiles-backup/` |
