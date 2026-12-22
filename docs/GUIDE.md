@@ -36,7 +36,7 @@ Cấu trúc repo:
 
 ```
 install.sh / install.ps1   cài đặt (macOS·Linux·WSL / Windows)
-bin/                       lệnh tự viết: dotfiles (+ dotfiles-company, dotfiles-theme), bwx, remote, orca-profile
+bin/                       lệnh tự viết: dotfiles (+ dotfiles-company, dotfiles-theme), bwx, remote, orca-profile, code-profile
 scripts/<module>.sh        mỗi module 1 file
 home/                      file được symlink vào $HOME
 claude/  vscode/  windows/ cấu hình theo công cụ
@@ -100,7 +100,7 @@ Profile personal dùng `~/.claude` (flow chuẩn của Claude). Riêng máy nào
 ```sh
 dotfiles onboard acme        # "acme" = tên ngắn của công ty
 ```
-Lệnh hỏi 5 bước, bước nào không cần thì Enter để bỏ qua:
+Lệnh hỏi 6 bước, bước nào không cần thì Enter để bỏ qua:
 
 | Bước | Tạo ra | Trong `~/Workspace/acme` thì… |
 |---|---|---|
@@ -109,9 +109,10 @@ Lệnh hỏi 5 bước, bước nào không cần thì Enter để bỏ qua:
 | 3. Claude | `~/.claude-acme` + lệnh `claude-acme` | gõ `claude` là tự dùng tài khoản công ty. Kiểu tài khoản: **login** (Claude Team/Enterprise) hoặc **gateway** (URL + token, lưu trong `env` của `~/.claude-acme/settings.json`, quyền 600) |
 | 4. Bitwarden | quy tắc trong `~/.config/bwx/profiles.conf` | `bwx`, `bwx inject` tự dùng vault công ty |
 | 5. Orca | **tự động**: profile Orca `acme` + app "Orca Acme" (macOS) | cửa sổ Orca riêng, mở sẵn với `CLAUDE_CONFIG_DIR=~/.claude-acme`, nên agent trong đó dùng tài khoản công ty mà không cần chỉnh Settings |
+| 6. VS Code | **tự động**: VS Code profile `acme` (chung settings/keybindings, extension riêng) | `code .` mở bằng profile `acme`; extension của công ty cài vào đây, không làm nặng cửa sổ cá nhân |
 
 Sau khi onboard, nếu Claude là kiểu **login**: `cd ~/Workspace/acme && claude`, gõ `/login`, đăng nhập bằng email công ty.
-Xem các profile: `dotfiles profiles`. Không muốn tạo Orca: `dotfiles onboard acme --no-orca`. Chạy lại `onboard` để sửa thì an toàn, không bị tạo trùng.
+Xem các profile: `dotfiles profiles`. Không muốn tạo Orca / VS Code profile: `--no-orca` / `--no-vscode`. Chạy lại `onboard` để sửa thì an toàn, không bị tạo trùng.
 
 ### Nghỉ việc
 ```sh
@@ -396,6 +397,13 @@ Hai cách chính thức của Orca nếu sau này cách trên gặp vấn đề:
 - Settings và keybindings là **symlink về repo**. Đổi setting trong giao diện VS Code nghĩa là repo đổi theo, nên nhớ commit.
 - Thêm extension: thêm id vào `vscode/extensions.txt` (lấy id bằng `code --list-extensions`), rồi `dotfiles install vscode`.
 - Không bật Settings Sync của VS Code (sẽ đá nhau với symlink).
+- **Profile theo công ty**: mỗi công ty đã onboard có một VS Code profile cùng tên. Profile này dùng chung settings, keybindings, snippets với profile Default (vẫn là symlink về repo) nhưng có **bộ extension riêng**.
+  - `code` là wrapper giống `claude`/`orca`: mở thư mục (hoặc path truyền vào) nằm trong thư mục công ty, kể cả thư mục con, thì thêm `--profile <cty>`. Có flag (`--list-extensions`, `--profile …`) hoặc đang ở terminal của VS Code thì chạy nguyên.
+  - VS Code nhớ profile theo folder: mở một lần đúng profile thì lần sau mở từ Recent/Dock vẫn đúng. Profile đang dùng hiện ở biểu tượng bánh răng góc dưới trái.
+  - Cài extension trong giao diện → vào profile của cửa sổ đang mở. Muốn có ở mọi profile: chuột phải extension → **Apply Extension to all Profiles**.
+  - Extension trong `vscode/extensions.txt` được cài vào Default **và** mọi profile công ty. Extension riêng của công ty chỉ nằm trên máy, máy mới phải cài lại: `code --profile acme --install-extension <id>`.
+  - Lệnh tay: `code-profile list`, `code-profile ensure acme ~/Workspace/acme` (tạo lại / gán lại các folder đã mở vào profile), `code-profile remove acme`. Tạo/xoá profile cần **đóng VS Code** (VS Code ghi đè `storage.json` khi đang chạy).
+- **RAM**: mọi extension chạy chung một process `Code Helper (Plugin)` (extension host), cộng các language server con. Thấy nặng: `Cmd+Shift+P` → **Developer: Open Process Explorer** (RAM từng process) và **Developer: Show Running Extensions**; chuột phải → *Disable (Workspace)* để thử tắt. Settings sẵn đã bỏ theo dõi `node_modules`, `.venv`, `target`…, XML chạy bản native (không Java), tắt CodeLens của GitLens.
 - `$EDITOR` là `code --wait`: `git commit`, `dotfiles edit` đều mở VS Code. Khi SSH vào máy khác thì dùng vim.
 
 ---
@@ -479,5 +487,7 @@ Có sẵn: `catppuccin-mocha` (mặc định), `catppuccin-latte` (nền sáng),
 | `z <tên>`: "zoxide: no match found" | zoxide chỉ biết thư mục **đã từng `cd` vào**. `cd` vào một lần, hoặc `zoxide add ~/Workspace/sap`. Xoá đường dẫn cũ: `zoxide remove <path>` |
 | `Tab` với `kubectl` không gợi ý gì | chưa bật helper k8s: thêm `source "$ZCONF/extras/k8s.zsh"` vào `~/.zshrc.local`, mở tab mới |
 | Terminal lag, prompt chậm, starship báo "Scanning current directory timed out" | thường do **máy quá tải**, không phải config: xem `uptime` (load average ≫ số core) và Activity Monitor/`top` theo % CPU. Đo shell: `time zsh -i -c exit` (bình thường < 0.5s); đo prompt: `starship timings` |
+| VS Code repo công ty thiếu extension công ty | cửa sổ đang ở profile Default: mở lại bằng `code .` trong thư mục đó, hoặc bánh răng góc dưới trái → Profiles → chọn `<cty>`. Chưa có profile: đóng VS Code, `code-profile ensure <cty> <thư-mục>` |
+| `Code Helper (Plugin)` tốn RAM | đó là extension host: xem mục 8 (Process Explorer) để tìm extension nặng |
 | `orca` mở sai instance | `orca` theo thư mục hiện tại; chỉ rõ bằng `orca-profile <cty>` hoặc `orca-profile personal` |
 | Muốn gỡ một phần | xoá symlink tương ứng trong `$HOME`, khôi phục bản từ `~/.dotfiles-backup/` |

@@ -27,6 +27,17 @@
   "files.eol": "\n",
   "files.autoSave": "onFocusChange",
   "files.exclude": { "**/.DS_Store": true, "**/node_modules": false },
+  // don't watch/index generated or dependency folders (less CPU + RAM in big repos)
+  "files.watcherExclude": {
+    "**/.git/objects/**": true, "**/.git/subtree-cache/**": true,
+    "**/node_modules/**": true, "**/.venv/**": true, "**/venv/**": true,
+    "**/target/**": true, "**/.gradle/**": true, "**/__pycache__/**": true,
+    "**/.mypy_cache/**": true, "**/.pytest_cache/**": true, "**/.ruff_cache/**": true
+  },
+  "search.exclude": {
+    "**/node_modules": true, "**/dist": true, "**/build": true, "**/coverage": true,
+    "**/.venv": true, "**/venv": true, "**/target": true, "**/.gradle": true
+  },
   "explorer.confirmDragAndDrop": false,
   "explorer.fileNesting.enabled": true,
   "explorer.fileNesting.expand": false,
@@ -65,6 +76,7 @@
   "git.pruneOnFetch": true,
   "git.rebaseWhenSync": true,
   "scm.defaultViewMode": "tree",
+  "gitlens.codeLens.enabled": false,               // per-function blame lenses: noisy + costly
 
   // ---------- languages ----------
   "[javascript][typescript][javascriptreact][typescriptreact][json][jsonc][css][scss][html][markdown][yaml]": {
@@ -75,6 +87,7 @@
     "editor.tabSize": 4
   },
   "[markdown]": { "files.trimTrailingWhitespace": false, "editor.wordWrap": "on" },
+  "xml.server.preferBinary": true,                 // native XML server instead of Java (less RAM)
   "typescript.updateImportsOnFileMove.enabled": "always",
   "javascript.updateImportsOnFileMove.enabled": "always",
 

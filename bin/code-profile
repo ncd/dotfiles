@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# code-profile — VS Code profiles for companies (one profile per company).
+#
+#   code-profile ensure <name> [dir…]  create profile <name> if missing (shares settings,
+#                                      keybindings, snippets, tasks with Default; own
+#                                      extensions), install vscode/extensions.txt into it,
+#                                      and re-associate already-opened folders under dir…
+#   code-profile remove <name>         delete the profile and its folder associations
+#   code-profile list                  list profiles
+#
+# The `code` shell function opens folders inside a company dir with `--profile <name>`.
+# Creating/removing a profile edits VS Code's storage.json, which VS Code rewrites while
+# running, so those steps need VS Code to be closed. Installing extensions does not.
+set -uo pipefail
+
+DOTFILES="${DOTFILES:-$(cd "$(dirname "$0")/.." && pwd)}"
+die()  { printf 'code-profile: %s\n' "$*" >&2; exit 1; }
+say()  { printf '%s\n' "$*" >&2; }
+
+if [ -n "${CODE_USER_DIR:-}" ]; then UD="$CODE_USER_DIR"
+else
+  case "$(uname -s)" in
+    Darwin) UD="$HOME/Library/Application Support/Code/User" ;;
+    MINGW*|MSYS*|CYGWIN*) UD="${APPDATA:-$HOME/AppData/Roaming}/Code/User" ;;
+    *) UD="${XDG_CONFIG_HOME:-$HOME/.config}/Code/User" ;;
+  esac
+fi
+STORE="$UD/globalStorage/storage.json"
+
+running() {
+  [ "${CODE_PROFILE_ASSUME_CLOSED:-0}" = 1 ] && return 1
+  case "$(uname -s)" in
+    Darwin) pgrep -f '/Visual Studio Code.app/Contents/MacOS/' >/dev/null 2>&1 ;;
+    *)      pgrep -x code >/dev/null 2>&1 ;;
+  esac
+}
+valid() { [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "invalid profile name '$1'"; }
+exists() { [ -f "$STORE" ] && jq -e --arg n "$1" '(.userDataProfiles // []) | any(.name == $n)' "$STORE" >/dev/null 2>&1; }
+# stale <name> <dirs-json> — a folder under dirs is still associated with another profile
+stale() {
+  [ -f "$STORE" ] && [ "$2" != '[]' ] && jq -e --arg n "$1" --argjson dirs "$2" "$UNDER"'
+    [(.profileAssociations.workspaces // {}) | to_entries[] | select(under and .value != $n)] | length > 0' \
+    "$STORE" >/dev/null 2>&1
+}
+# jq helper: is this association entry (.key = folder URI) inside one of $dirs?
+UNDER='def under: .key as $k | $dirs | any(. as $u | $k == $u or ($k | startswith($u + "/")));'
+uri() { local p="${1/#\~/$HOME}"; p="${p%/}"; printf 'file://%s' "${p// /%20}"; }
+
+# jq_store <filter> [args…] — rewrite storage.json atomically
+jq_store() {
+  local f="$1"; shift
+  mkdir -p "$(dirname "$STORE")"; [ -s "$STORE" ] || echo '{}' > "$STORE"
+  jq "$@" "$f" "$STORE" > "$STORE.tmp" && mv -f "$STORE.tmp" "$STORE"
+}
+
+cmd_ensure() {
+  local name="${1:-}"; [ -n "$name" ] || die "usage: code-profile ensure <name> [dir…]"; shift
+  valid "$name"; command -v jq >/dev/null || die "jq required"
+  command -v code >/dev/null || die "'code' CLI not on PATH"
+  local d dirs='[]'
+  for d in "$@"; do dirs="$(jq -c --arg u "$(uri "$d")" '. + [$u]' <<<"$dirs")"; done
+
+  if ! exists "$name" || stale "$name" "$dirs"; then
+    if running; then
+      say "  ! VS Code is running: quit it, then run: code-profile ensure $name $*"
+      exists "$name" || return 1
+    else
+      mkdir -p "$UD/profiles/$name"
+      # location = folder under User/profiles; VS Code uses its basename as the profile id
+      jq_store "$UNDER"'
+        .userDataProfiles = ((.userDataProfiles // [])
+          | if any(.name == $n) then . else . + [{location: $n, name: $n,
+              useDefaultFlags: {settings: true, keybindings: true, snippets: true, tasks: true}}] end)
+        | if .profileAssociations.workspaces then
+            .profileAssociations.workspaces |= with_entries(if under then .value = $n else . end)
+          else . end' --arg n "$name" --argjson dirs "$dirs"
+      say "  ✓ VS Code profile '$name' (shares settings with Default, own extensions; folders under ${*:-—} → $name)"
+    fi
+  fi
+
+  local installed ext
+  installed="$(code --profile "$name" --list-extensions 2>/dev/null | tr 'A-Z' 'a-z')"
+  while IFS= read -r ext; do
+    grep -qxi "$ext" <<<"$installed" && continue
+    code --profile "$name" --install-extension "$ext" >/dev/null 2>&1 || say "  ! failed: $ext"
+  done < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$DOTFILES/vscode/extensions.txt" | grep -v '^$')
+  say "  ✓ base extensions in profile '$name' — add company extensions with: code --profile $name --install-extension <id>"
+}
+
+cmd_remove() {
+  local name="${1:-}"; [ -n "$name" ] || die "usage: code-profile remove <name>"; valid "$name"
+  exists "$name" || { say "  · no VS Code profile '$name'"; return 0; }
+  running && die "VS Code is running: quit it, then run: code-profile remove $name"
+  jq_store '
+    .userDataProfiles = [(.userDataProfiles // [])[] | select(.name != $n)]
+    | if .profileAssociations.workspaces then
+        .profileAssociations.workspaces |= with_entries(select(.value != $n)) else . end' --arg n "$name"
+  rm -rf "${UD:?}/profiles/$name"
+  say "  ✓ VS Code profile '$name' removed"
+}
+
+cmd_list() {
+  printf '  Default\n'
+  [ -f "$STORE" ] && jq -r '(.userDataProfiles // [])[] | "  \(.name)"' "$STORE"
+}
+
+case "${1:-}" in
+  ensure) shift; cmd_ensure "$@" ;;
+  remove) shift; cmd_remove "$@" ;;
+  list|"") cmd_list ;;
+  *) die "usage: code-profile ensure <name> [dir…] | remove <name> | list" ;;
+esac

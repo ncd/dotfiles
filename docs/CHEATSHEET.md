@@ -18,7 +18,7 @@
 ## công ty — profile personal có sẵn khi cài, công ty thì onboard
 | Lệnh | Làm gì |
 |---|---|
-| `dotfiles onboard <cty>` | vào công ty mới: thư mục, git email, Claude, Bitwarden, **Orca riêng (tự tạo)** |
+| `dotfiles onboard <cty>` | vào công ty mới: thư mục, git email, Claude, Bitwarden, **Orca riêng + VS Code profile (tự tạo)** |
 | `dotfiles profiles` | personal + các công ty đã onboard |
 | `dotfiles offboard <cty>` | nghỉ việc: xoá sạch mọi thứ của công ty khỏi máy |
 
@@ -135,4 +135,7 @@
 | `Cmd/Ctrl+P` / `Cmd/Ctrl+Shift+P` | mở file / command palette |
 | `` Ctrl+` `` / `` Ctrl+Shift+` `` | bật/tắt terminal / terminal mới |
 | `Cmd+Space` (macOS) | gợi ý code |
+| `code .` | trong thư mục công ty tự mở bằng profile công ty (extension riêng) |
+| `code-profile list` / `ensure <cty> <dir>` | xem / tạo lại VS Code profile công ty (đóng VS Code trước) |
+| `Cmd+Shift+P` → Open Process Explorer | xem extension / language server nào tốn RAM |
 | `code --wait` | là `$EDITOR`: git commit, `dotfiles edit`… mở trong VS Code |

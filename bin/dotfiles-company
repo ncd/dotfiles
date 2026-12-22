@@ -8,12 +8,13 @@
 #               a gateway URL/token goes into that profile's settings.json "env")
 #   bwx      -> company Bitwarden vault (~/.config/bwx/profiles.conf)
 #   Orca     -> separate "Orca <Name>" instance (orca-profile), created automatically
+#   VS Code  -> profile <name> (code-profile): own extensions, same settings; `code` picks it
 # The "personal" profile is created by `dotfiles install claude`, not here.
 # Registry (machine-local): ~/.config/dotfiles/companies.tsv   name<TAB>dir<TAB>claude-profile
 #
 # Non-interactive flags (all optional):
 #   --dir DIR  --git-name N  --email E  --claude login|gateway|existing:<profile>|none
-#   --gateway-url URL  (token from $ONBOARD_TOKEN or prompt)  --no-bitwarden  --no-orca
+#   --gateway-url URL  (token from $ONBOARD_TOKEN or prompt)  --no-bitwarden  --no-orca  --no-vscode
 #   --no-settings  (skip merging shared Claude settings)  --yes  (accept defaults)
 set -uo pipefail
 
@@ -48,13 +49,14 @@ reg_get() { [ -f "$REG" ] && awk -F'\t' -v n="$1" '$1 == n {print $'"$2"'}' "$RE
 
 # ---------------------------------------------------------------- onboard
 cmd_onboard() {
-  local name="" dir="" gname="" email="" claude_mode="" gw_url="" bw=1 orca=1 settings=1
+  local name="" dir="" gname="" email="" claude_mode="" gw_url="" bw=1 orca=1 vscode=1 settings=1
   while [ $# -gt 0 ]; do
     case "$1" in
       --dir) dir="$2"; shift ;;           --git-name) gname="$2"; shift ;;
       --email) email="$2"; shift ;;       --claude) claude_mode="$2"; shift ;;
       --gateway-url) gw_url="$2"; shift ;; --no-bitwarden) bw=0 ;;
       --no-orca) orca=0 ;;                --no-settings) settings=0 ;;
+      --no-vscode) vscode=0 ;;
       --yes|-y) YES=1 ;;                  -*) die "unknown flag $1" ;;
       *) name="$1" ;;
     esac; shift
@@ -66,13 +68,13 @@ cmd_onboard() {
   say "Onboarding '$name'. Every step can be skipped; re-run any time."
 
   # 1. folder
-  step 1/5 "Work folder"
+  step 1/6 "Work folder"
   # shellcheck disable=SC2088  # "~" is shown to the user, expand() resolves it
   dir="$(expand "${dir:-$(ask 'Folder for company repos' "~/Workspace/$name")}")"
   mkdir -p "$dir"; say "  ✓ $dir"
 
   # 2. git identity for repos inside the folder
-  step 2/5 "Git identity (used only inside $dir)"
+  step 2/6 "Git identity (used only inside $dir)"
   email="${email:-$(ask 'Work email (empty = skip)' '')}"
   if [ -n "$email" ]; then
     gname="${gname:-$(ask 'Name for commits' "$(git config --global user.name 2>/dev/null)")}"
@@ -88,7 +90,7 @@ cmd_onboard() {
   else say "  · skipped"; fi
 
   # 3. Claude profile
-  step 3/5 "Claude Code account"
+  step 3/6 "Claude Code account"
   local profile=""
   if [ -z "$claude_mode" ]; then
     say "  1) login   — company has Claude Team/Enterprise (sign in with work email)"
@@ -133,7 +135,7 @@ cmd_onboard() {
   else say "  · skipped"; fi
 
   # 4. Bitwarden vault for company secrets
-  step 4/5 "Company secrets (Bitwarden)"
+  step 4/6 "Company secrets (Bitwarden)"
   if [ "$bw" = 1 ] && yes_no "  Use a separate Bitwarden account for $name?" y; then
     mkdir -p "$(dirname "$BWX_CONF")"
     grep -v "^${name}[[:space:]]" "$BWX_CONF" 2>/dev/null > "$BWX_CONF.tmp"; mv "$BWX_CONF.tmp" "$BWX_CONF"
@@ -144,13 +146,20 @@ cmd_onboard() {
 
   # 5. Orca instance (always, unless --no-orca): own data dir, launched with this
   #    company's CLAUDE_CONFIG_DIR so its agents use the company account
-  step 5/5 "Orca"
+  step 5/6 "Orca"
   if [ "$orca" = 1 ] && [ -n "$profile" ]; then
     mkdir -p "$("$DOTFILES/bin/orca-profile" path "$name")"
     if [ "$(uname -s)" = Darwin ] && [ -d /Applications/Orca.app ]; then
       "$DOTFILES/bin/orca-profile" app "$name" 2>&1 | sed 's/^/  /' >&2
     fi
     say "  ✓ Orca profile '$name' (open: orca-profile $name)"
+  else say "  · skipped"; fi
+
+  # 6. VS Code profile: company extensions stay out of personal windows
+  step 6/6 "VS Code"
+  if [ "$vscode" = 1 ] && has code && has jq; then
+    "$DOTFILES/bin/code-profile" ensure "$name" "$dir" </dev/null \
+      && say "  ✓ inside $dir, 'code' opens with profile '$name'" || say "  ! retry later: code-profile ensure $name \"$dir\""
   else say "  · skipped"; fi
 
   mkdir -p "$REG_DIR"
@@ -169,7 +178,7 @@ cmd_offboard() {
   [ -n "$dir" ] || die "'$name' is not onboarded (see: dotfiles companies)"
   if [ "$YES" != 1 ]; then
     is_tty || die "run in a terminal (or pass --yes)"
-    say "This removes '$name' from this machine: git identity, Claude profile (~/.claude-$name), Bitwarden data, Orca instance."
+    say "This removes '$name' from this machine: git identity, Claude profile (~/.claude-$name), Bitwarden data, Orca instance, VS Code profile."
     [ "$profile" = default ] && say "(Claude profile is 'default' = ~/.claude: it will be kept, only the shim is removed.)"
     printf 'Type the company name to confirm: ' >&2; read -r a; [ "$a" = "$name" ] || die "cancelled"
   fi
@@ -188,6 +197,7 @@ cmd_offboard() {
     *)      od="${APPDATA:-$HOME/AppData/Roaming}/orca-$name" ;;
   esac
   rm -rf "$od"; say "✓ Orca instance removed (quit it first if it was open)"
+  if has jq; then "$DOTFILES/bin/code-profile" remove "$name" || say "! VS Code profile kept: quit VS Code, then: code-profile remove $name"; fi
   if [ "$purge_code" = 1 ]; then rm -rf "$dir"; say "✓ deleted $dir"
   else say "· kept $dir (company code). Delete it with: rm -rf \"$dir\"   or re-run with --delete-code"; fi
   grep -v "^${name}	" "$REG" > "$REG.tmp"; mv "$REG.tmp" "$REG"

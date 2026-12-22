@@ -44,6 +44,14 @@ if has code; then
     grep -qx "$lower" <<<"$installed" && continue
     run code --install-extension "$ext" --force >/dev/null && ok "ext $ext" || warn "failed: $ext"
   done
+  # one profile per onboarded company (own extensions, shared settings)
+  link_file "$DOTFILES/bin/code-profile" "$HOME/.local/bin/code-profile"
+  reg="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/companies.tsv"
+  if [ -s "$reg" ] && [ "${DRY_RUN:-0}" != 1 ]; then
+    while IFS=$'\t' read -r name dir _; do
+      [ -n "$name" ] && "$DOTFILES/bin/code-profile" ensure "$name" "$dir" </dev/null || true
+    done < "$reg"
+  fi
 else
   warn "'code' CLI not on PATH — open VS Code > Command Palette > 'Shell Command: Install code in PATH', then rerun: ./install.sh vscode"
 fi

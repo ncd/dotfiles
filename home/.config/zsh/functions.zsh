@@ -99,3 +99,23 @@ orca() {
   elif [[ $# -eq 0 && -z $ORCA_CLI_COMMAND ]]; then command orca-profile personal
   else command orca "$@"; fi
 }
+
+# VS Code: a folder inside a company dir opens with that company's profile (own
+# extensions, shared settings — see code-profile). The target is the first existing
+# path argument, else $PWD. Any flag (--profile, --list-extensions…) passes through.
+code() {
+  local reg="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/companies.tsv" n d p best= bl=0 a target=$PWD
+  local ud="${CODE_USER_DIR:-$HOME/Library/Application Support/Code/User}"
+  [[ -n $CODE_USER_DIR || $OSTYPE == darwin* ]] || ud="${XDG_CONFIG_HOME:-$HOME/.config}/Code/User"
+  if [[ $TERM_PROGRAM != vscode && -r $reg && -z ${(M)@:#-*} ]]; then
+    for a in "$@"; do [[ -e $a ]] && { target=$a; break; }; done
+    target=${target:A}
+    while IFS=$'\t' read -r n d p; do
+      d=${d:A}
+      [[ ( $target == $d || $target == $d/* ) && ${#d} -gt $bl ]] && { best=$n; bl=${#d}; }
+    done < $reg
+  fi
+  # only profiles created by code-profile (otherwise VS Code would make an empty one)
+  if [[ -n $best && -d $ud/profiles/$best ]]; then command code --profile "$best" "$@"
+  else command code "$@"; fi
+}

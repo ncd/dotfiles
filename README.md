@@ -92,7 +92,7 @@ windows/                     PowerShell profile + winget list
   `typescript-language-server` and `pyright` for the LSP plugins.
 - **work accounts**: personal uses the standard `~/.claude`. `dotfiles onboard <company>` adds a company profile
   (`~/.claude-<company>`, `claude-<company>` shim, auto-selected inside the company folder) together with
-  git identity, Bitwarden vault and a separate Orca instance; `dotfiles offboard <company>` removes it all.
+  git identity, Bitwarden vault, a separate Orca instance and a VS Code profile (own extensions); `dotfiles offboard <company>` removes it all.
 
 ## Docs
 
