@@ -61,7 +61,7 @@ echo "zsh claude() switches by folder"
 if command -v zsh >/dev/null; then
   z() { (cd "$1" && PATH="$HOME/.local/bin:$T/fake:$PATH" zsh -fc "source '$ROOT/home/.config/zsh/functions.zsh'; claude"); }
   check "in company folder -> company"  "$HOME/.claude-acme|" "$(z "$HOME/Work/acme/repo")"
-  check "outside -> personal"           "$HOME/.claude|" "$(z "$HOME/Personal/repo")"
+  check "outside -> personal (default = unset)" "|" "$(z "$HOME/Personal/repo")"
   check "explicit CLAUDE_CONFIG_DIR wins (Orca window)" "/x|" "$(cd "$HOME/Work/acme/repo" && CLAUDE_CONFIG_DIR=/x PATH="$HOME/.local/bin:$T/fake:$PATH" zsh -fc "source '$ROOT/home/.config/zsh/functions.zsh'; claude")"
 fi
 
@@ -109,8 +109,12 @@ fi
 
 echo "second company reusing existing profile"
 "$C" onboard oldco --yes --dir "$HOME/Work/oldco" --claude existing:default --no-bitwarden --no-orca --no-settings </dev/null 2>/dev/null
-check "existing profile shim" "$HOME/.claude|" "$(PATH="$T/fake:$PATH" "$HOME/.local/bin/claude-oldco")"
+check "existing:default shim leaves dir unset" "|" "$(PATH="$T/fake:$PATH" "$HOME/.local/bin/claude-oldco")"
 check "orca oldco -> ~/.claude"  "$HOME/.claude" "$("$ROOT/bin/orca-profile" claude-dir oldco)"
+if [ "$(uname -s)" = Darwin ] && [ -d /Applications/Orca.app ]; then
+  PATH="$T/fopen:$PATH" "$ROOT/bin/orca-profile" open oldco 2>/dev/null
+  check "company on ~/.claude -> Orca without env" "-n -a /Applications/Orca.app --args --user-data-dir=$("$ROOT/bin/orca-profile" path oldco)" "$(tail -1 "$T/open.log")"
+fi
 "$C" onboard nocode --yes --dir "$HOME/Work/nocode" --claude none --no-bitwarden --no-orca --no-vscode </dev/null 2>/dev/null
 mkdir -p "$HOME/Work/nocode/r"
 if command -v zsh >/dev/null; then

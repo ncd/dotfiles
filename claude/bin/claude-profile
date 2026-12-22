@@ -2,7 +2,7 @@
 # Run Claude Code with an isolated config dir per account/profile.
 #   claude-profile personal            -> CLAUDE_CONFIG_DIR=~/.claude-personal
 #   claude-profile work --continue     -> CLAUDE_CONFIG_DIR=~/.claude-work
-#   claude-profile default             -> CLAUDE_CONFIG_DIR=~/.claude
+#   claude-profile default             -> standard ~/.claude, CLAUDE_CONFIG_DIR unset
 #   claude-profile                     -> list profiles
 #   claude-profile shim <name> [profile]
 #       create ~/.local/bin/claude-<name> (a plain executable, e.g. for Orca's
@@ -47,7 +47,11 @@ fi
 valid "$name"
 dir="$(dir_for "$name")"
 mkdir -p "$dir"
-export CLAUDE_CONFIG_DIR="$dir"
+# "default" must leave CLAUDE_CONFIG_DIR unset: Claude Code reads ~/.claude.json
+# when it is unset but ~/.claude/.claude.json when it is set (even to ~/.claude),
+# and Orca/IDEs launch the default account unset — setting it would split MCP
+# servers and project state between terminal and apps.
+if [ "$name" = default ]; then unset CLAUDE_CONFIG_DIR; else export CLAUDE_CONFIG_DIR="$dir"; fi
 # Don't leak another account's credentials into this profile.
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL
 # shellcheck disable=SC1091

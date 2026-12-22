@@ -62,10 +62,11 @@ cmd_open() {
   local name="${1:?usage: orca-profile open <name>}" dir app
   valid "$name"; dir="$(data_dir "$name")"; app="$(app_binary)"
   mkdir -p "$dir"
-  # personal passes its Claude dir too when it isn't ~/.claude (e.g. a company kept
-  # ~/.claude as "existing:default" and personal moved to ~/.claude-personal)
+  # Pass the Claude dir unless it is the standard ~/.claude: Claude Code treats
+  # CLAUDE_CONFIG_DIR=~/.claude differently from unset (~/.claude/.claude.json vs
+  # ~/.claude.json), and Orca drops it for the default account anyway.
   local cdir=""; cdir="$(claude_dir_for "$name")" || true
-  [ "$dir" = "$BASE/orca" ] && [ "$cdir" = "$HOME/.claude" ] && cdir=""
+  [ "$cdir" = "$HOME/.claude" ] && cdir=""
   if [ "$OS" = macos ]; then
     if [ "$dir" = "$BASE/orca" ] && [ -n "$cdir" ]; then open -a "$app" --env "CLAUDE_CONFIG_DIR=$cdir"
     elif [ "$dir" = "$BASE/orca" ]; then open -a "$app"
@@ -73,9 +74,9 @@ cmd_open() {
     else open -n -a "$app" --args --user-data-dir="$dir"; fi    # -n: new process; same dir = focuses the running one
   else
     if [ "$dir" = "$BASE/orca" ] && [ -n "$cdir" ]; then CLAUDE_CONFIG_DIR="$cdir" nohup "$app" >/dev/null 2>&1 &
-    elif [ "$dir" = "$BASE/orca" ]; then nohup "$app" >/dev/null 2>&1 &
+    elif [ "$dir" = "$BASE/orca" ]; then env -u CLAUDE_CONFIG_DIR nohup "$app" >/dev/null 2>&1 &
     elif [ -n "$cdir" ]; then CLAUDE_CONFIG_DIR="$cdir" nohup "$app" --user-data-dir="$dir" >/dev/null 2>&1 &
-    else nohup "$app" --user-data-dir="$dir" >/dev/null 2>&1 & fi
+    else env -u CLAUDE_CONFIG_DIR nohup "$app" --user-data-dir="$dir" >/dev/null 2>&1 & fi
     disown 2>/dev/null || true
   fi
   if [ ! -f "$dir/.orca-profile-tip" ] && [ "$dir" != "$BASE/orca" ]; then
