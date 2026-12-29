@@ -66,6 +66,9 @@
 | `orca-profile <cty> [lệnh orca…]` | chỉ rõ instance khi đứng ở chỗ khác, vd `orca-profile acme open --new-window api` |
 | `orca-profile` | liệt kê các instance |
 | `claude-personal` | Claude personal (là mặc định ngoài thư mục công ty) |
+| `chrome-profile use <email\|tên>` | login trên trình duyệt (`/login`, `gh auth login`…) mở ở Chrome profile này, vd đổi tài khoản khi hết quota |
+| `chrome-profile` / `list` | chọn bằng fzf / xem profile đang chọn (●) |
+| `chrome-profile open` | mở link login trong clipboard bằng profile đã chọn (dùng cho `/login` của Claude, vì nó bỏ qua `$BROWSER`) |
 | `/usage` `/cost` `/context` | xem hạn mức / chi phí / context (trong Claude) |
 | `/plugin` | duyệt & cài plugin |
 | `/commit` `/commit-push-pr` | commit / tạo PR (plugin commit-commands) |

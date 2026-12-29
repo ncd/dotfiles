@@ -22,6 +22,12 @@ for _o in /Applications/Orca.app/Contents/Resources/bin /opt/Orca/resources/bin;
   [[ -d $_o ]] && path+=("$_o")
 done; unset _o
 
+# Browser logins (gh auth login, gcloud, aws sso…) open in the Chrome profile picked
+# with `chrome-profile use …`; over SSH leave $BROWSER alone.
+if [[ -z $BROWSER && -z $SSH_CONNECTION ]] && (( $+commands[chrome-profile] )); then
+  export BROWSER=chrome-profile
+fi
+
 export FZF_DEFAULT_OPTS='--height 50% --layout=reverse --border'
 # colors for starship / fzf / bat: `dotfiles theme`
 _t=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/theme/theme.zsh

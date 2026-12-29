@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# chrome-profile — pick which Chrome profile browser logins open in.
+#
+#   chrome-profile                  pick the current profile with fzf (or list without a tty)
+#   chrome-profile use <query>      set the current profile; query = profile dir, display
+#                                   name or email (exact match first, then unique substring)
+#   chrome-profile list             list profiles, ● marks the current one
+#   chrome-profile current          print the current profile
+#   chrome-profile clear            forget the choice (logins open in Chrome's default)
+#   chrome-profile open [url]       open url in the current profile; no url = clipboard
+#   chrome-profile <url>            same as `open <url>` so it works as $BROWSER
+#
+# The choice is one global file shared by every terminal: the point is switching the
+# account a CLI login lands in (e.g. when one account is out of quota), not per-folder.
+# zsh exports BROWSER=chrome-profile, so tools that honour $BROWSER (gh, gcloud, az,
+# aws sso, anything using Python's webbrowser…) open in the chosen profile. For tools
+# that ignore it: copy the login URL, then `chrome-profile open`.
+#
+# Overrides: CHROME_PROFILE_DATA_DIR (Chrome user data dir, holds "Local State"),
+#            CHROME_BIN (command to launch Chrome with), CHROME_PROFILE_STATE (state file).
+set -uo pipefail
+
+die()  { printf 'chrome-profile: %s\n' "$*" >&2; exit 1; }
+say()  { printf '%s\n' "$*" >&2; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+
+OS="$(uname -s)"
+if [ -n "${CHROME_PROFILE_DATA_DIR:-}" ]; then DATA="$CHROME_PROFILE_DATA_DIR"
+else
+  case "$OS" in
+    Darwin) DATA="$HOME/Library/Application Support/Google/Chrome" ;;
+    *)      DATA="${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome" ;;
+  esac
+fi
+STATE="${CHROME_PROFILE_STATE:-${XDG_CONFIG_HOME:-$HOME/.config}/chrome-profile/current}"
+
+# profiles -> "<dir>\t<name>\t<email>" lines, sorted by dir
+profiles() {
+  [ -r "$DATA/Local State" ] || return 0
+  jq -r '(.profile.info_cache // {}) | to_entries[]
+         | [.key, (.value.name // .key), (.value.user_name // "")] | @tsv' \
+    "$DATA/Local State" 2>/dev/null | sort
+}
+
+# current -> profile dir, empty when unset or no longer present
+current() {
+  local d; [ -s "$STATE" ] || return 0
+  d="$(head -n1 "$STATE")"
+  if profiles | cut -f1 | grep -qxF -- "$d"; then printf '%s' "$d"
+  else say "chrome-profile: saved profile '$d' no longer exists (chrome-profile use …)"; fi
+}
+
+# resolve <query> -> profile dir
+resolve() {
+  local q all hit n
+  q="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  all="$(profiles)"; [ -n "$all" ] || die "no Chrome profiles found in $DATA"
+  hit="$(printf '%s\n' "$all" | awk -F'\t' -v q="$q" 'tolower($1)==q || tolower($2)==q || tolower($3)==q {print $1}')"
+  [ -n "$hit" ] || hit="$(printf '%s\n' "$all" | awk -F'\t' -v q="$q" \
+      'index(tolower($1),q) || index(tolower($2),q) || index(tolower($3),q) {print $1}')"
+  n="$(printf '%s' "$hit" | grep -c '^' || true)"
+  [ "$n" -eq 1 ] && { printf '%s' "$hit"; return; }
+  [ "$n" -eq 0 ] && die "no profile matches '$1' (chrome-profile list)"
+  die "'$1' matches $n profiles, be more specific: $(printf '%s' "$hit" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+}
+
+label() { # label <dir> -> "name <email> (dir)"
+  profiles | awk -F'\t' -v d="$1" '$1==d { printf "%s%s (%s)", $2, ($3=="" ? "" : " <" $3 ">"), $1 }'
+}
+
+cmd_list() {
+  local cur all; cur="$(current)"; all="$(profiles)"
+  [ -n "$all" ] || { say "no Chrome profiles found in $DATA"; return 0; }
+  printf '%s\n' "$all" | awk -F'\t' -v c="$cur" '{ printf "%s %-14s %-22s %s\n", ($1==c ? "●" : " "), $1, $2, $3 }'
+}
+
+cmd_use() {
+  local d; d="$(resolve "${1:?usage: chrome-profile use <dir|name|email>}")" || exit 1
+  mkdir -p "$(dirname "$STATE")" && printf '%s\n' "$d" > "$STATE"
+  say "✓ logins now open in: $(label "$d")"
+}
+
+cmd_pick() {
+  if [ -t 0 ] && [ -t 2 ] && has fzf; then
+    local cur d; cur="$(current)"
+    # hidden first field = profile dir (it may contain a space, e.g. "Profile 2")
+    d="$(profiles | awk -F'\t' -v c="$cur" '{ printf "%s\t%s %-14s %-22s %s\n", $1, ($1==c ? "●" : " "), $1, $2, $3 }' \
+      | fzf --prompt 'Chrome profile> ' --no-multi --delimiter '\t' --with-nth 2.. | cut -f1)"
+    [ -n "$d" ] || exit 1
+    cmd_use "$d"
+  else cmd_list; fi
+}
+
+clip_paste() {
+  if has pbpaste; then pbpaste
+  elif [ -n "${WAYLAND_DISPLAY:-}" ] && has wl-paste; then wl-paste -n
+  elif has xclip; then xclip -o -selection clipboard
+  elif has xsel; then xsel -ob
+  fi
+}
+
+launch() { # launch <profile-dir or ""> <url>
+  local d="$1" url="$2" args=()
+  [ -n "$d" ] && args=(--profile-directory="$d")
+  if [ -n "${CHROME_BIN:-}" ]; then "$CHROME_BIN" ${args[@]+"${args[@]}"} "$url"; return; fi
+  case "$OS" in
+    Darwin)
+      if [ -d "/Applications/Google Chrome.app" ] || [ -d "$HOME/Applications/Google Chrome.app" ]; then
+        # -n: Chrome hands the URL to the running instance (in the right profile) and exits
+        open -na "Google Chrome" --args ${args[@]+"${args[@]}"} "$url"
+      else open "$url"; fi ;;
+    *)
+      local b
+      for b in google-chrome google-chrome-stable chromium chromium-browser; do
+        has "$b" && { nohup "$b" ${args[@]+"${args[@]}"} "$url" >/dev/null 2>&1 & return 0; }
+      done
+      has xdg-open && { xdg-open "$url"; return; }
+      die "no Chrome found to open $url" ;;
+  esac
+}
+
+cmd_open() {
+  local url="${1:-}" d
+  if [ -z "$url" ]; then
+    url="$(clip_paste | head -n1 | tr -d '[:space:]')"
+    [ -n "$url" ] || die "no URL given and the clipboard is empty"
+  fi
+  case "$url" in
+    http://*|https://*) ;;
+    *) die "not an http(s) URL: ${url:0:60}" ;;
+  esac
+  d="$(current)"
+  launch "$d" "$url" || die "failed to open Chrome"
+  if [ -n "$d" ]; then say "opened in $(label "$d")"; else say "opened in Chrome's default profile (chrome-profile use … to choose)"; fi
+}
+
+case "${1:-}" in
+  "")               cmd_pick ;;
+  use|set|switch)   shift; cmd_use "$@" ;;
+  list|ls)          cmd_list ;;
+  current|cur)      d="$(current)"; if [ -n "$d" ]; then label "$d"; echo; else say "no profile chosen (Chrome's default)"; fi ;;
+  clear|reset)      rm -f "$STATE"; say "✓ logins open in Chrome's default profile" ;;
+  open|o)           shift; cmd_open "${1:-}" ;;
+  http://*|https://*) cmd_open "$1" ;;
+  help|-h|--help)   sed -n '2,/^set -uo/{/^set -uo/d;s/^# \{0,1\}//;p;}' "$0" ;;
+  *)                die "unknown: $1 (chrome-profile help)" ;;
+esac

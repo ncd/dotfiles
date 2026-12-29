@@ -36,7 +36,7 @@ Cấu trúc repo:
 
 ```
 install.sh / install.ps1   cài đặt (macOS·Linux·WSL / Windows)
-bin/                       lệnh tự viết: dotfiles (+ dotfiles-company, dotfiles-theme), bwx, remote, orca-profile, code-profile
+bin/                       lệnh tự viết: dotfiles (+ dotfiles-company, dotfiles-theme), bwx, remote, orca-profile, code-profile, chrome-profile
 scripts/<module>.sh        mỗi module 1 file
 home/                      file được symlink vào $HOME
 claude/  vscode/  windows/ cấu hình theo công cụ
@@ -390,6 +390,25 @@ Orca Acme     (tạo bởi dotfiles onboard)     ──► CLAUDE_CONFIG_DIR=~/.
 Hai cách chính thức của Orca nếu sau này cách trên gặp vấn đề:
 1. **Nhiều tài khoản Claude trong một Orca** ("Claude managed accounts", chọn tài khoản cho từng chat): tìm trong Settings của Orca. Phù hợp khi cả hai đều là tài khoản đăng nhập Claude.
 2. **Profile của Orca** (bật bằng `ORCA_MULTI_PROFILE_UI=1`, đang ẩn/beta): mỗi profile có settings và projects riêng, nhưng **mỗi lúc chỉ dùng một** (đổi profile thì Orca khởi động lại).
+
+### 7.2 Đăng nhập CLI bằng Chrome profile (đổi tài khoản khi hết quota)
+
+`chrome-profile` quyết định trình duyệt mở login ở Chrome profile nào. Profile terminal và Claude giữ nguyên, chỉ đổi tài khoản mà bạn bấm Authorize. Lựa chọn này dùng chung cho mọi terminal, không phụ thuộc thư mục.
+
+```zsh
+chrome-profile list               # các profile Chrome (● = đang chọn)
+chrome-profile use acc2@gmail.com # hoặc 1 phần tên/email, vd: chrome-profile use acc2
+chrome-profile                    # chọn bằng fzf
+gh auth login                     # tool đọc $BROWSER → Chrome tự mở đúng profile acc2
+```
+
+Claude Code (`/login`) **không đọc `$BROWSER`**, nó luôn mở trình duyệt mặc định. Vì vậy: chạy `/login`, đóng tab vừa tự mở, copy link mà `/login` hiện ra, chạy `chrome-profile open` (đọc link từ clipboard) ở terminal khác → Authorize trong profile acc2. Nếu `/login` yêu cầu dán code thì dán vào lại Claude.
+
+- zsh đặt `BROWSER=chrome-profile` (không đặt khi đang SSH hoặc khi bạn đã tự đặt `BROWSER`). Các tool đọc `$BROWSER` sẽ tự mở đúng profile: `gh auth login`, `gcloud auth login`, `az login`, `aws sso login`, tool viết bằng Python…
+- Các tool khác cũng bỏ qua `$BROWSER` thì làm như trên: copy link login rồi chạy `chrome-profile open` (đọc từ clipboard), hoặc `chrome-profile open <url>`.
+- `/login` sẽ **thay** phiên đăng nhập hiện tại. Muốn quay lại tài khoản cũ thì `chrome-profile use <cũ>` rồi `/login` lần nữa.
+- Danh sách profile đọc từ `Local State` của Chrome, không cần đăng ký trước. `chrome-profile clear` để quay về profile mặc định của Chrome.
+- Xem điều khoản của nhà cung cấp về việc dùng nhiều tài khoản. Đừng dùng tài khoản công ty cho việc cá nhân.
 
 ---
 
