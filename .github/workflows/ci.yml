@@ -23,7 +23,10 @@ jobs:
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          Invoke-ScriptAnalyzer -Path install.ps1, windows/profile.ps1 -Severity Error -EnableExit
+          # -Path takes a single path, so analyze each file and fail on any finding
+          $r = 'install.ps1', 'windows/profile.ps1' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Error }
+          $r | Format-Table RuleName, ScriptName, Line, Message -AutoSize -Wrap
+          if ($r) { exit 1 }
 
   unit-macos:            # bash 3.2 + BSD tools
     runs-on: macos-latest
