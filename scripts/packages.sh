@@ -35,7 +35,8 @@ install_gh_apt() {
 upstream_fallbacks() {
   has starship || { info "starship (upstream)"; run sh -c "curl -fsSL https://starship.rs/install.sh | sh -s -- -y -b '$BIN'"; }
   has zoxide   || { info "zoxide (upstream)";   run sh -c "curl -fsSL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh"; }
-  has mise     || { info "mise (upstream)";     run sh -c "curl -fsSL https://mise.run | sh"; }
+  # tar.gz, not tar.zst: a zstd CLI/libzstd version mismatch (seen on fedora:latest) breaks the .zst extract
+  has mise     || { info "mise (upstream)";     run sh -c "curl -fsSL https://mise.run | MISE_INSTALL_EXT=tar.gz sh"; }
   # eza / delta / yq: install through mise so we don't depend on distro versions
   if has mise || [ -x "$BIN/mise" ]; then
     local mise_bin; mise_bin="$(command -v mise || echo "$BIN/mise")"
